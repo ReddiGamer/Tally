@@ -3,13 +3,14 @@ const SB_URL = 'https://pqjfkgvrbptvgmlrffqa.supabase.co';
 const SB_KEY = 'sb_publishable_Awsivm9hkUO8F584YyAgEw_BBYPlD_f';
 /* --------------------------------------------------------------------- */
 
+if (!window.supabase) { document.getElementById('app').innerHTML = '<p style="padding:24px;font-family:sans-serif">Could not load the Supabase library. Check your internet connection and reload.</p>'; throw new Error('supabase-js failed to load'); }
 const sb = supabase.createClient(SB_URL, SB_KEY);
 const $$ = n => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 const rid = () => Math.random().toString(36).slice(2, 10);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const today = () => new Date().toISOString().slice(0, 10);
 
-let user = 0, S, view = 'budget', sel, modal, step = 0, msg = '', month = today().slice(0, 7);
+let user = 0, S, view = 'budget', sel, modal, step = 0, msg = '', mode = 'in', mail = '', month = today().slice(0, 7);
 
 const blank = () => ({ done: false, def: null, accounts: [], cats: [], tx: [],
   theme: matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light' });
@@ -23,14 +24,21 @@ const save = () => { clearTimeout(timer); timer = setTimeout(async () => {
   const { error } = await sb.from('budgets').upsert({ user_id: user.id, data: S });
   if (error) alert('Could not save: ' + error.message); }, 400); };
 
-sb.auth.onAuthStateChange(async (ev, s) => {
+sb.auth.onAuthStateChange((ev, s) => {
   const u = s?.user || null;
-  if (u?.id === user?.id) return;
-  user = u; S = null;
-  if (u) { const { data } = await sb.from('budgets').select('data').eq('user_id', u.id).maybeSingle();
-    S = data?.data || blank(); }
-  render();
+  if (user !== 0 && u?.id === user?.id) return;
+  setTimeout(() => load(u), 0);
 });
+
+async function load(u) {
+  user = u; S = null;
+  if (u) {
+    const { data, error } = await sb.from('budgets').select('data').eq('user_id', u.id).maybeSingle();
+    if (error) { msg = 'Could not load your budget: ' + error.message + ' (Did you run schema.sql in Supabase?)'; await sb.auth.signOut(); return; }
+    S = data?.data || blank();
+  }
+  render();
+}
 
 /* ---------- helpers ---------- */
 const acc = i => S.accounts.find(a => a.id == i);
@@ -71,7 +79,7 @@ const txV = () => {
   const sub = t => t.date + (t.kind == 'move' ? ' · Envelope transfer' : t.kind == 'spend' ? ' · ' + esc(envName(t.env)) : '');
   return `<header class="top"><h1>Transactions</h1><div class="acts"><button class="gh" data-a="xfer">Transfer</button><button class="gh" data-a="move">Move envelope money</button><button class="pr" data-a="addTx">New transaction</button></div></header>
   <div class="chips">${S.accounts.map(a => `<button data-a="pick" data-i="${a.id}" class="${a.id == sel ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>
-  <section class="card">${rows.length ? rows.map(t => `<div class="row2"><div class="l"><strong>${title(t)}</strong><small>${sub(t)}</small></div>
+  <section class="card">${rows.length ? rows.map(t => `<div class="row2"><div class="l" ${t.kind == 'spend' || t.kind == 'inc' ? `data-a="editTx" data-i="${t.id}" style="cursor:pointer"` : ''}><strong>${title(t)}</strong><small>${sub(t)}</small></div>
   <b class="${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${t.kind == 'move' ? $$(t.m) : $$(t.amt)}</b><button class="x" data-a="delTx" data-i="${t.id}" aria-label="Delete">✕</button></div>`).join('')
     : '<div class="empty">No transactions in this account yet.</div>'}</section>`;
 };
@@ -99,16 +107,19 @@ const onboard = () => {
   return `<div class="ov ob"><div class="md">${dots}${body}</div></div>`;
 };
 
-const authV = () => `<div class="auth"><form id="af" class="md"><div class="logo" style="padding:0">Tally</div>
-  <label>Email<input name="email" type="email" autocomplete="email" required></label>
-  <label>Password<input name="password" type="password" minlength="6" autocomplete="current-password" required></label>
-  ${msg ? `<div class="err">${esc(msg)}</div>` : ''}
-  <div class="row"><button class="gh" name="m" value="up">Create account</button><button class="pr" name="m" value="in">Sign in</button></div></form></div>`;
+const authV = () => { const up = mode == 'up'; return `<div class="auth"><form id="af" class="md"><div class="logo" style="padding:0">Tally</div>
+  <h3>${up ? 'Create your account' : 'Welcome back'}</h3>
+  <label>Email<input name="email" type="email" autocomplete="email" value="${esc(mail)}" required></label>
+  <label>Password<input name="password" type="password" minlength="6" autocomplete="${up ? 'new-password' : 'current-password'}" required></label>
+  ${up ? '<label>Confirm password<input name="again" type="password" minlength="6" autocomplete="new-password" required></label>' : ''}
+  ${msg ? `<div class="${msg.startsWith('Check') ? '' : 'err'}">${esc(msg)}</div>` : ''}
+  <button class="pr">${up ? 'Create account' : 'Sign in'}</button>
+  <button type="button" class="gh" data-a="mode">${up ? 'I already have an account' : 'New here? Create an account'}</button></form></div>`; };
 
 function render() {
   const app = document.getElementById('app');
   document.documentElement.dataset.theme = S?.theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
-  if (user === 0) return;
+  if (user === 0) return app.innerHTML = '<div class="auth">Loading…</div>';
   if (!user || !S) return app.innerHTML = authV();
   const nav = [['budget', 'Budget'], ['txs', 'Transactions'], ['accts', 'Accounts']];
   app.innerHTML = `<div class="shell"><nav><div class="logo">Tally</div>${nav.map(([v, l]) => `<button data-a="nav" data-v="${v}" class="${view == v ? 'on' : ''}">${l}</button>`).join('')}
@@ -132,6 +143,14 @@ const acts = {
   mo: d => { const [y, m] = month.split('-').map(Number), x = new Date(y, m - 1 + +d.n, 1);
     month = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); render(); },
   pick: d => { sel = d.i; render(); },
+  mode: () => { mode = mode == 'in' ? 'up' : 'in'; msg = ''; render(); },
+  editTx: d => { const t = S.tx.find(t => t.id == d.i); form('Edit transaction', [
+    { n: 'amt', l: 'Amount', t: 'number', v: Math.abs(t.amt) }, { n: 'date', l: 'Date', t: 'date', v: t.date },
+    { n: 'acct', l: 'Account', t: 'select', o: accO(), v: t.acct },
+    ...(t.kind == 'spend' ? [{ n: 'env', l: 'Envelope', t: 'select', o: envO(), v: t.env || '' }] : []),
+    { n: 'note', l: 'Note', opt: 1, v: t.note }],
+    v => { const a = Math.abs(+v.amt); Object.assign(t, { date: v.date, acct: v.acct, note: v.note, amt: t.kind == 'inc' ? a : -a }); if (t.kind == 'spend') t.env = v.env || null; },
+    () => S.tx = S.tx.filter(x => x != t)); },
   next: () => { step++; render(); }, back: () => { step--; render(); },
   starter: () => { S.cats = Object.entries(START).map(([n, e]) => ({ id: rid(), name: n, envs: e.map(x => ({ id: rid(), name: x, planned: 0 })) })); save(); render(); },
   finish: () => { S.done = true; save(); render(); },
@@ -180,10 +199,11 @@ document.addEventListener('submit', async e => {
   const v = Object.fromEntries(new FormData(e.target));
   if (e.target.id == 'mf') { const f = modal.fn; modal = null; f(v); save(); render(); }
   if (e.target.id == 'af') {
-    const up = e.submitter?.value == 'up';
+    const up = mode == 'up'; mail = v.email;
+    if (up && v.password != v.again) { msg = "Passwords don't match."; return render(); }
     const { data, error } = await sb.auth[up ? 'signUp' : 'signInWithPassword']({ email: v.email, password: v.password });
     msg = error ? error.message : up && !data.session ? 'Check your email to confirm your account, then sign in.' : '';
-    if (error || msg) render();
+    if (msg) { if (!error) mode = 'in'; render(); }
   }
 });
 
