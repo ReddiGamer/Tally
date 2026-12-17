@@ -6,11 +6,16 @@
 <title>Tally</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body>
 <div id="app"></div>
-<script src="app.js"></script>
+<script>
+function showErr(m){document.getElementById('app').innerHTML='<pre style="padding:24px;color:#c2410c;white-space:pre-wrap;font:14px monospace">Tally error:\n'+m+'</pre>'}
+window.addEventListener('error',e=>showErr(e.message+'\n'+(e.filename||'')+':'+e.lineno));
+window.addEventListener('unhandledrejection',e=>showErr(String(e.reason&&e.reason.message||e.reason)));
+</script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
