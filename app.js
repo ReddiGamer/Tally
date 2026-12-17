@@ -96,7 +96,8 @@ const envO = () => [['', 'Unassigned'], ...envs().map(e => [e.id, e.cat + ' / ' 
 const selA = () => sel && sel != 'all' && acc(sel) ? sel : S.def;
 
 /* ---------- views ---------- */
-const fld = f => f.t == 'html' ? f.h
+const fld = f => f.c ? `<div class="${f.c}">${fld0(f)}</div>` : fld0(f);
+const fld0 = f => f.t == 'html' ? f.h
   : f.t == 'seg' ? `<div class="fs"><span>${f.l}</span><div class="seg">${f.o.map(([v, l]) => `<label><input type="radio" name="${f.n}" value="${v}"${v == f.v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div></div>`
   : f.t == 'amount' ? `<label class="amt">${f.l}<div><i>$</i><input name="${f.n}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${esc(f.v)}" required></div></label>`
   : `<label>${f.l}${f.t == 'select'
@@ -115,7 +116,7 @@ const goalNeed = (e, av) => { if (!e.by || av >= e.target) return ''; const n = 
 const budgetV = () => {
   const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && inMo(t)), t => t.amt);
   return `${head('Budget', mnav())}
-  <div class="hero"><span>To assign</span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign money</button></div></div>
+  <div class="hero"><span>To assign</span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button><button class="wh o" data-a="move">Move money</button></div></div>
   <div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
   ${dueV()}
   ${S.cats.map((c, ci) => `<section class="card cat" style="--c:${cc(c, ci)}"><div class="ch"><h2>${esc(c.name)}</h2><button class="ed" data-a="editCat" data-i="${c.id}">Edit</button></div>
@@ -132,13 +133,14 @@ const txV = () => {
   const rows = S.tx.filter(t => sel == 'all' || t.acct == sel).sort((a, b) => b.date.localeCompare(a.date)); let last = '';
   const title = t => t.kind == 'move' ? `${esc(mvName(t.from))} to ${esc(mvName(t.to))}` : esc(t.note || (t.kind == 'inc' ? 'Paycheck' : envName(t.env)));
   const sub = t => [t.kind == 'move' ? 'Envelope transfer' : t.kind == 'spend' ? esc(envName(t.env)) : t.kind == 'inc' ? ((t.alloc || []).length ? `Split into ${t.alloc.length} envelopes` : 'Waiting in To assign') : '', sel == 'all' ? esc(acc(t.acct)?.name) : ''].filter(Boolean).join(' · ');
-  return `${head('Activity')}
+  return `${head('Transactions', '<button class="pr dko" data-a="addTx">Add transaction</button>')}
+  <div class="acts sub"><button class="gh sm" data-a="xfer">Transfer between accounts</button><button class="gh sm" data-a="move">Move envelope money</button></div>
   <div class="chips"><button data-a="pick" data-i="all" class="${sel == 'all' ? 'on' : ''}">All</button>${S.accounts.map(a => `<button data-a="pick" data-i="${a.id}" class="${a.id == sel ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>
   <section class="card">${rows.length ? rows.map(t => { const h = t.date != last ? `<div class="dh">${dayLabel(t.date)}</div>` : ''; last = t.date;
     const ed = t.kind == 'spend' || t.kind == 'inc';
     return h + `<div class="row2"><div class="l" ${ed ? `data-a="editTx" data-i="${t.id}" style="cursor:pointer"` : ''}><strong>${title(t)}</strong><small>${sub(t)}</small></div>
     <b class="${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${t.kind == 'move' ? $$(t.m) : $$(t.amt)}</b>${ed ? '' : `<button class="x" data-a="delTx" data-i="${t.id}" aria-label="Delete">✕</button>`}</div>`; }).join('')
-    : '<div class="empty">Nothing here yet. Tap + to add a paycheck or expense.</div>'}</section>`;
+    : '<div class="empty">Nothing here yet. Tap + to add your first transaction.</div>'}</section>`;
 };
 
 const planV = () => {
@@ -156,18 +158,18 @@ const recV = () => `${head('Scheduled', '<button class="pr sm" data-a="addRec">N
   <section class="card">${S.rec.length ? [...S.rec].sort((a, b) => a.next.localeCompare(b.next)).map(r => `<div class="row2 acct" data-a="editRec" data-i="${r.id}"><div class="l"><strong>${esc(r.name)}</strong><small>${FQ[r.freq]} · Next ${fd(r.next)}${r.auto ? ' · Auto' : ''}</small></div><b class="${r.kind == 'inc' ? 'pos' : ''}">${$$(r.amt)}</b></div>`).join('')
   : '<div class="empty">Add bills and paychecks that repeat.</div>'}</section>`;
 
-const acctV = () => `${head('Accounts', '<button class="pr sm" data-a="addAcct">Add</button>')}
+const acctV = () => `${head('Accounts', '<button class="gh sm" data-a="xfer">Transfer</button><button class="pr sm" data-a="addAcct">Add</button>')}
   <div class="hero"><span>Total across accounts</span><b>${$$(sum(S.accounts, bal))}</b></div>
   <section class="card">${S.accounts.map(a => `<div class="row2 acct" data-a="editAcct" data-i="${a.id}"><div class="l"><strong>${esc(a.name)}${a.id == S.def ? '<span class="pill">Default</span>' : ''}</strong></div><b>${$$(bal(a))}</b></div>`).join('')}</section>`;
 
 const HELP = [
   ['Set up once', '<ol><li>Add your accounts with today\'s balances. The first one is your default.</li><li>Create envelopes for what you spend on.</li><li>Open Plan and decide how each paycheck should split.</li></ol>'],
-  ['Every paycheck', '<ol><li>Tap + and choose Add paycheck.</li><li>Enter the amount. The preview shows where every dollar goes.</li><li>Save. It lands in Activity and your envelopes fill automatically.</li></ol>'],
+  ['Every paycheck', '<ol><li>Tap + and set the type to Paycheck, or use Add paycheck on Budget.</li><li>Enter the amount. The preview shows where every dollar goes.</li><li>Save. It lands in Activity and your envelopes fill automatically.</li></ol>'],
   ['First of the month', 'Open Budget. If To assign shows money, tap Assign money, then Fill from my plan, and save. That\'s the whole setup. Unspent envelope money rolls over on its own.'],
   ['How the split works', 'Fixed amounts fill first, top to bottom. Whatever is left is divided by the percentages. Example: a $400 check with Rent fixed at $150, Groceries 50% and Fun 50% gives Rent $150, Groceries $125, Fun $125. If a check is too small for every fixed amount, the top ones fill first.'],
   ['Bills and reminders', 'In Bills, schedule anything that repeats. Choose Post automatically and it adds itself on the date. Paychecks vary, so schedule them as a reminder and enter the amount when it comes due.'],
   ['Spending', 'Add an expense and pick its envelope. An envelope that goes orange is overspent, so move money into it from another envelope or from To assign.'],
-  ['Goals', 'Tap + then New goal, set the amount and an optional date. Tally shows how much to set aside each month. Include it in your Plan to feed it from every paycheck.'],
+  ['Goals', 'Tap + Goal at the bottom of Budget, then set the amount and an optional date. Tally shows how much to set aside each month. Include it in your Plan to feed it from every paycheck.'],
   ['Customize', 'Tap Edit on a category, or tap any envelope, to rename, recolor, reorder, move or delete it. Deleting returns its money to To assign. Colors and dark mode live in Settings.'],
   ['Use it like an app', 'On iPhone, open the site in Safari, tap Share, then Add to Home Screen.']];
 const helpV = () => `${head('Help', '<button class="gh sm" data-a="nav" data-v="settings">Back</button>')}${HELP.map(([q, a], i) => `<details class="card hp"${i == 0 ? ' open' : ''}><summary>${q}</summary><div>${a.startsWith('<') ? a : `<p>${a}</p>`}</div></details>`).join('')}`;
@@ -197,7 +199,7 @@ const onboard = () => {
      ${S.cats.length ? `<ul class="tips">${S.cats.map(c => `<li><b>${esc(c.name)}</b>: ${c.envs.map(e => esc(e.name)).join(', ')}</li>`).join('')}</ul>` : '<button class="gh" data-a="starter">Use starter envelopes</button>'}
      <div class="row"><button class="gh" data-a="back">Back</button><button class="pr" data-a="next">Continue</button></div>`,
     `<h3>You're set.</h3><ul class="tips">
-     <li>Tap + to add a paycheck. It splits across your envelopes using your plan.</li>
+     <li>Tap + to add transactions. A paycheck splits across your envelopes using your plan.</li>
      <li>Money that isn't split waits in To assign until you place it.</li>
      <li>Bills you schedule post on their own.</li></ul>
      <div class="row"><button class="gh" data-a="finish" data-v="plan">Review my split</button><button class="pr" data-a="finish">Open my budget</button></div>`][step];
@@ -213,7 +215,7 @@ const authV = () => { const up = mode == 'up'; return `<div class="auth"><form i
   <button class="pr">${up ? 'Create account' : 'Sign in'}</button>
   <button type="button" class="gh" data-a="mode">${up ? 'I already have an account' : 'New here? Create an account'}</button></form></div>`; };
 
-const NAV = [['budget', 'Budget', '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>'], ['txs', 'Activity', '<path d="M4 6h16M4 12h16M4 18h10"/>'],
+const NAV = [['budget', 'Budget', '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>'], ['txs', 'Transactions', '<path d="M4 6h16M4 12h16M4 18h10"/>'],
   ['plan', 'Plan', '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'],
   ['rec', 'Bills', '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/>'], ['accts', 'Accounts', '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 11h18"/>']];
 
@@ -225,7 +227,7 @@ function render() {
   const V = { budget: budgetV, txs: txV, plan: planV, rec: recV, accts: acctV, help: helpV, settings: setV };
   app.innerHTML = `<div class="shell"><nav><div class="logo">Tally</div>${NAV.map(([v, l, p]) => `<button data-a="nav" data-v="${v}" class="${view == v ? 'on' : ''}">${ic(p)}<span>${l}</span></button>`).join('')}
   <span class="sp"></span><button class="dk${view == 'settings' || view == 'help' ? ' on' : ''}" data-a="nav" data-v="settings">${ic(COG)}<span>Settings</span></button></nav>
-  <main class="${anim ? 'in' : ''}">${V[view]()}</main><button class="fab" data-a="fab" aria-label="Add">+</button></div>
+  <main class="${anim ? 'in' : ''}">${V[view]()}</main><button class="fab" data-a="addTx" aria-label="Add transaction"><b>+</b><em>Add transaction</em></button></div>
   ${S.done ? '' : onboard()}
   ${modal ? `<div class="ov${modal.sheet ? ' sh' : ''}" data-a="ovc">${modal.menu
     ? `<div class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.menu.map(([f, l]) => `<button class="mi" data-a="go" data-f="${f}">${l}</button>`).join('')}</div>`
@@ -265,7 +267,6 @@ const acts = {
   next: () => { step++; render(); }, back: () => { step--; render(); },
   starter: () => { S.cats = Object.entries(START).map(([n, e]) => ({ id: rid(), name: n, envs: e.map(([x, p]) => ({ id: rid(), name: x, fixed: 0, pct: p })) })); save(); render(); },
   finish: d => { S.done = true; if (d.v) view = d.v; save(); render(); },
-  fab: () => { modal = { title: 'Add', sheet: 1, menu: [['pay', 'Add paycheck'], ['addTx', 'Add expense'], ['addGoal', 'New goal'], ['xfer', 'Transfer between accounts'], ['move', 'Move envelope money']] }; render(); },
   go: d => { modal = null; acts[d.f](); },
   csv: () => { const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const rows = [['Date', 'Account', 'Type', 'Envelope', 'Amount', 'Note'], ...S.tx.map(t => [t.date, acc(t.acct)?.name, t.kind, t.kind == 'move' ? mvName(t.from) + ' > ' + mvName(t.to) : envName(t.env), t.kind == 'move' ? t.m : t.amt, t.note])];
@@ -291,15 +292,21 @@ const acts = {
     v => { e.name = v.name; e.target = Math.abs(+v.target) || 0; e.by = v.by || ''; if (v.cat != c.id) { c.envs = c.envs.filter(x => x != e); S.cats.find(x => x.id == v.cat).envs.push(e); } },
     () => c.envs = c.envs.filter(x => x != e)); },
 
-  pay: (o = {}) => { const has = envs().some(e => e.fixed > 0 || e.pct > 0); form('Add paycheck', [
-    { n: 'amt', l: 'Amount', t: 'amount', v: o.amt }, { n: 'date', l: 'Date', t: 'date', v: o.date || today() },
-    { n: 'acct', l: 'Deposit to', t: 'select', o: accO(), v: o.acct || S.def }, { n: 'note', l: 'Note', v: o.note || 'Paycheck', opt: 1 },
-    { n: 'sp', l: 'Split with my plan', t: 'seg', o: [['y', 'Yes'], ['n', 'No']], v: has ? 'y' : 'n' }, { t: 'html', h: '<div id="pv"></div>' }],
-    v => { addInc(r2(Math.abs(+v.amt)), v.date, v.acct, v.note || 'Paycheck', v.sp == 'y'); o.after?.(); }, null,
-    f => { const a = +f.amt.value || 0; $('#pv').innerHTML = a > 0 ? pvH(a, f.sp.value == 'y') : ''; }); },
-  addTx: () => form('Add expense', [{ n: 'amt', l: 'Amount', t: 'amount' }, { n: 'env', l: 'Envelope', t: 'select', o: envO() },
-    { n: 'acct', l: 'Account', t: 'select', o: accO(), v: selA() }, { n: 'date', l: 'Date', t: 'date', v: today() }, { n: 'note', l: 'Note', opt: 1 }],
-    v => S.tx.push({ id: rid(), date: v.date, acct: v.acct, kind: 'spend', env: v.env || null, amt: -Math.abs(+v.amt), note: v.note })),
+  pay: (o = {}) => acts.addTx({ ...o, k: 'inc' }),
+  addTx: (o = {}) => { const has = envs().some(e => e.fixed > 0 || e.pct > 0); form('Add transaction', [
+    { n: 'k', l: 'Type', t: 'seg', o: [['spend', 'Expense'], ['inc', 'Paycheck']], v: o.k || 'spend' },
+    { n: 'amt', l: 'Amount', t: 'amount', v: o.amt },
+    { n: 'env', l: 'Envelope', t: 'select', o: envO(), c: 'xo' },
+    { n: 'acct', l: 'Account', t: 'select', o: accO(), v: o.acct || selA() }, { n: 'date', l: 'Date', t: 'date', v: o.date || today() },
+    { n: 'note', l: 'Note', opt: 1, v: o.note },
+    { n: 'sp', l: 'Split with my plan', t: 'seg', o: [['y', 'Yes'], ['n', 'No']], v: has ? 'y' : 'n', c: 'po' }, { t: 'html', h: '<div id="pv" class="po"></div>' }],
+    v => { const a = r2(Math.abs(+v.amt));
+      if (v.k == 'inc') addInc(a, v.date, v.acct, v.note || 'Paycheck', v.sp == 'y');
+      else S.tx.push({ id: rid(), date: v.date, acct: v.acct, kind: 'spend', env: v.env || null, amt: -a, note: v.note });
+      o.after?.(); }, null,
+    f => { const inc = f.k.value == 'inc', a = +f.amt.value || 0;
+      f.querySelectorAll('.xo').forEach(x => x.hidden = inc); f.querySelectorAll('.po').forEach(x => x.hidden = !inc);
+      $('#pv').innerHTML = inc && a > 0 ? pvH(a, f.sp.value == 'y') : ''; }); },
   editTx: d => { const t = S.tx.find(t => t.id == d.i), sp = t.kind == 'spend'; form(sp ? 'Edit expense' : 'Edit paycheck', [
     ...(sp ? [{ n: 'amt', l: 'Amount', t: 'amount', v: Math.abs(t.amt) }, { n: 'env', l: 'Envelope', t: 'select', o: envO(), v: t.env || '' }] : []),
     { n: 'acct', l: 'Account', t: 'select', o: accO(), v: t.acct }, { n: 'date', l: 'Date', t: 'date', v: t.date }, { n: 'note', l: 'Note', opt: 1, v: t.note }],
