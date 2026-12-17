@@ -1,5 +1,5 @@
 /* ---- 1. Paste your Supabase values here (Project Settings > API) ---- */
-const SB_URL = 'pqjfkgvrbptvgmlrffqa';
+const SB_URL = 'https://pqjfkgvrbptvgmlrffqa.supabase.co';
 const SB_KEY = 'sb_publishable_Awsivm9hkUO8F584YyAgEw_BBYPlD_f';
 /* --------------------------------------------------------------------- */
 
