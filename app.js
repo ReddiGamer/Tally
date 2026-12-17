@@ -1,24 +1,38 @@
-/* ---- 1. Paste your Supabase values here (Project Settings > API) ---- */
 const SB_URL = 'https://pqjfkgvrbptvgmlrffqa.supabase.co';
 const SB_KEY = 'sb_publishable_Awsivm9hkUO8F584YyAgEw_BBYPlD_f';
-/* --------------------------------------------------------------------- */
-
-if (!window.supabase) { document.getElementById('app').innerHTML = '<p style="padding:24px;font-family:sans-serif">Could not load the Supabase library. Check your internet connection and reload.</p>'; throw new Error('supabase-js failed to load'); }
+if (!window.supabase) { document.getElementById('app').innerHTML = '<p style="padding:24px;font-family:sans-serif">Could not load the Supabase library. Check your connection and reload.</p>'; throw new Error('supabase-js failed to load'); }
 const sb = supabase.createClient(SB_URL, SB_KEY);
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
 const $$ = n => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 const rid = () => Math.random().toString(36).slice(2, 10);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const today = () => new Date().toISOString().slice(0, 10);
+const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+const r2 = n => Math.round(n * 100) / 100;
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const today = () => iso(new Date());
+const dt = s => new Date(s + 'T12:00:00');
+const addDays = (s, n) => { const d = dt(s); d.setDate(d.getDate() + n); return iso(d); };
+const fd = s => dt(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const dayLabel = s => s == today() ? 'Today' : s == addDays(today(), -1) ? 'Yesterday' : dt(s).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+const nxt = r => {
+  if (r.freq == 'w') return addDays(r.next, 7);
+  if (r.freq == 'b') return addDays(r.next, 14);
+  const d = dt(r.next), dom = r.dom || d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1);
+  d.setDate(Math.min(dom, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return iso(d);
+};
+const ic = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const FQ = { w: 'Weekly', b: 'Every 2 weeks', m: 'Monthly' };
+const START = { Housing: [['Rent', 25], ['Utilities', 5], ['Internet', 2]], Food: [['Groceries', 15], ['Dining Out', 5]],
+  Transportation: [['Gas', 8], ['Car Insurance', 5]], Lifestyle: [['Subscriptions', 3], ['Fun Money', 7], ['Clothing', 3]],
+  Savings: [['Emergency Fund', 12], ['Goals', 10]] };
 
-let user = 0, S, view = 'budget', sel, modal, step = 0, msg = '', mode = 'in', mail = '', month = today().slice(0, 7);
-
-const blank = () => ({ done: false, def: null, accounts: [], cats: [], tx: [],
+let user = 0, S, view = 'budget', sel, modal, step = 0, msg = '', mode = 'in', mail = '', anim = 0, month = today().slice(0, 7);
+const blank = () => ({ done: false, def: null, accounts: [], cats: [], tx: [], rec: [], sample: 500,
   theme: matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light' });
-const START = { Housing: ['Rent', 'Utilities', 'Internet'], Food: ['Groceries', 'Dining Out'],
-  Transportation: ['Gas', 'Car Insurance'], Lifestyle: ['Subscriptions', 'Fun Money', 'Clothing'],
-  Savings: ['Emergency Fund', 'Goals'] };
 
-/* ---------- data ---------- */
+/* ---------- storage ---------- */
 let timer;
 const save = () => { clearTimeout(timer); timer = setTimeout(async () => {
   const { error } = await sb.from('budgets').upsert({ user_id: user.id, data: S });
@@ -29,81 +43,143 @@ sb.auth.onAuthStateChange((ev, s) => {
   if (user !== 0 && u?.id === user?.id) return;
   setTimeout(() => load(u), 0);
 });
-
 async function load(u) {
   user = u; S = null;
   if (u) {
     const { data, error } = await sb.from('budgets').select('data').eq('user_id', u.id).maybeSingle();
     if (error) { msg = 'Could not load your budget: ' + error.message + ' (Did you run schema.sql in Supabase?)'; await sb.auth.signOut(); return; }
-    S = data?.data || blank();
+    S = data?.data || blank(); S.rec ||= []; S.sample ||= 500; runRec();
   }
   render();
 }
+document.addEventListener('visibilitychange', () => { if (S && !document.hidden && runRec()) render(); });
 
-/* ---------- helpers ---------- */
+/* ---------- budget math ---------- */
 const acc = i => S.accounts.find(a => a.id == i);
 const envs = () => S.cats.flatMap(c => c.envs.map(e => ({ ...e, cat: c.name })));
 const findEnv = i => { for (const c of S.cats) { const e = c.envs.find(e => e.id == i); if (e) return [c, e]; } };
 const envName = i => findEnv(i)?.[1].name || 'Unassigned';
-const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+const mvName = i => i ? envName(i) : 'To assign';
 const bal = a => a.start + sum(S.tx.filter(t => t.acct == a.id), t => t.amt);
-const inMo = t => t.date.startsWith(month);
-const spent = e => -sum(S.tx.filter(t => t.env == e.id && t.kind == 'spend' && inMo(t)), t => t.amt);
-const moved = e => sum(S.tx.filter(t => t.kind == 'move' && inMo(t)), t => (t.to == e.id ? t.m : 0) - (t.from == e.id ? t.m : 0));
-const income = () => sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt);
+const inMo = t => t.date.startsWith(month), upTo = t => t.date.slice(0, 7) <= month, all = () => true;
+const fl = (e, p) => { let f = 0, s = 0;
+  for (const t of S.tx) { if (!p(t)) continue;
+    if (t.kind == 'inc') f += sum((t.alloc || []).filter(a => a[0] == e.id), a => a[1]);
+    else if (t.kind == 'move') f += (t.to == e.id ? t.m : 0) - (t.from == e.id ? t.m : 0);
+    else if (t.kind == 'spend' && t.env == e.id) s -= t.amt; }
+  return [f, s]; };
+const toAssign = () => r2(sum(S.accounts, bal) - sum(envs(), e => { const [f, s] = fl(e, all); return f - s; }));
+function split(a) {
+  const m = new Map(), L = envs(); let left = a;
+  for (const e of L) if (e.fixed > 0 && left > 0) { const x = r2(Math.min(left, e.fixed)); m.set(e.id, x); left = r2(left - x); }
+  const tp = sum(L, e => e.pct || 0);
+  if (tp > 0) for (const e of L) if (e.pct > 0) { const x = Math.floor(left * e.pct / Math.max(tp, 100) * 100) / 100; m.set(e.id, r2((m.get(e.id) || 0) + x)); }
+  return [...m].filter(([, x]) => x > 0);
+}
+const addInc = (a, d, acct, note, sp) => S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, alloc: sp ? split(a) : [] });
+const due = () => S.rec.filter(r => r.next <= today()).sort((a, b) => a.next.localeCompare(b.next));
+const postSpend = (r, d) => S.tx.push({ id: rid(), date: d, acct: r.acct, kind: 'spend', env: r.env || null, amt: -r.amt, note: r.name });
+function runRec() { let ch = 0;
+  for (const r of S.rec) { let n = 0;
+    while (r.auto && r.next <= today() && n++ < 24) { r.kind == 'inc' ? addInc(r.amt, r.next, r.acct, r.name, true) : postSpend(r, r.next); r.next = nxt(r); ch = 1; } }
+  if (ch) save(); return ch; }
+
 const accO = () => S.accounts.map(a => [a.id, a.name]);
 const envO = () => [['', 'Unassigned'], ...envs().map(e => [e.id, e.cat + ' / ' + e.name])];
+const selA = () => sel && sel != 'all' && acc(sel) ? sel : S.def;
 
 /* ---------- views ---------- */
-const fld = f => `<label>${f.l}${f.t == 'select'
-  ? `<select name="${f.n}">${f.o.map(([v, l]) => `<option value="${esc(v)}"${v == f.v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`
-  : `<input name="${f.n}" type="${f.t || 'text'}" value="${esc(f.v)}" ${f.t == 'number' ? 'step="0.01"' : ''} ${f.opt ? '' : 'required'}>`}</label>`;
+const fld = f => f.t == 'html' ? f.h
+  : f.t == 'seg' ? `<div class="fs"><span>${f.l}</span><div class="seg">${f.o.map(([v, l]) => `<label><input type="radio" name="${f.n}" value="${v}"${v == f.v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div></div>`
+  : f.t == 'amount' ? `<label class="amt">${f.l}<div><i>$</i><input name="${f.n}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${esc(f.v)}" required></div></label>`
+  : `<label>${f.l}${f.t == 'select'
+    ? `<select name="${f.n}">${f.o.map(([v, l]) => `<option value="${esc(v)}"${v == f.v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+    : `<input name="${f.n}" type="${f.t || 'text'}" value="${esc(f.v)}" ${f.t == 'number' ? 'step="0.01" inputmode="decimal"' : ''} ${f.opt ? '' : 'required'}>`}</label>`;
+
+const head = (t, x = '') => `<header class="top"><h1>${t}</h1><div class="hx">${x}<button class="icb" data-a="nav" data-v="help" aria-label="Help">?</button></div></header>`;
+const mnav = () => `<div class="mo"><button data-a="mo" data-n="-1" aria-label="Previous month">‹</button><span>${new Date(month + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric' })}</span><button data-a="mo" data-n="1" aria-label="Next month">›</button></div>`;
+
+const dueV = () => due().length ? `<section class="card due"><div class="ch"><h2>Due now</h2></div>${due().map(r => `<div class="row2"><div class="l"><strong>${esc(r.name)}</strong><small>${fd(r.next)} · ${$$(r.amt)}</small></div>
+  <button class="gh sm" data-a="skip" data-i="${r.id}">Skip</button><button class="pr sm" data-a="postRec" data-i="${r.id}">${r.kind == 'inc' ? 'Add' : 'Post'}</button></div>`).join('')}</section>` : '';
 
 const budgetV = () => {
-  const pl = sum(S.cats, c => sum(c.envs, e => e.planned)), inc = income(), left = inc - pl;
-  const label = new Date(month + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric' });
-  return `<header class="top"><h1>Budget</h1><div class="mo"><button data-a="mo" data-n="-1" aria-label="Previous month">‹</button>${label}<button data-a="mo" data-n="1" aria-label="Next month">›</button></div></header>
-  <div class="sum"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Planned</span><b>${$$(pl)}</b></div><div class="last"><span>Left to budget</span><b>${$$(left)}</b></div></div>
-  ${S.cats.map(c => `<section class="card"><div class="ch"><h2 data-a="editCat" data-i="${c.id}">${esc(c.name)}</h2><span class="cols"><i>Planned</i><i>Available</i></span></div>
-  ${c.envs.map(e => { const sp = spent(e), fund = e.planned + moved(e), av = fund - sp, p = fund > 0 ? Math.min(100, sp / fund * 100) : sp > 0 ? 100 : 0;
-    return `<div class="env"><div class="en" data-a="editEnv" data-i="${e.id}">${esc(e.name)}<div class="bar"><u class="${av < 0 ? 'over' : ''}" style="width:${p}%"></u></div></div>
-    <input class="pl" type="number" step="0.01" min="0" value="${e.planned}" data-pl="${e.id}" aria-label="Planned for ${esc(e.name)}"><b class="${av < 0 ? 'neg' : ''}">${$$(av)}</b></div>`; }).join('')}
+  const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && inMo(t)), t => t.amt);
+  return `${head('Budget', mnav())}
+  <div class="hero"><span>To assign</span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign money</button></div></div>
+  <div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
+  ${dueV()}
+  ${S.cats.map(c => `<section class="card"><div class="ch"><h2 data-a="editCat" data-i="${c.id}">${esc(c.name)}</h2><span class="cols"><i>Available</i></span></div>
+  ${c.envs.map(e => { const [f, s] = fl(e, inMo), [fa, sa] = fl(e, upTo), pool = fa - f - (sa - s) + f, av = r2(pool - s), p = pool > 0 ? Math.min(100, s / pool * 100) : s > 0 ? 100 : 0;
+    return `<div class="env" data-a="editEnv" data-i="${e.id}"><div class="en">${esc(e.name)}<div class="bar"><u class="${av < 0 ? 'over' : ''}" style="width:${p}%"></u></div></div>
+    <div class="ev"><b class="${av < 0 ? 'neg' : ''}">${$$(av)}</b>${s ? `<small>${$$(s)} spent</small>` : ''}</div></div>`; }).join('')}
   <button class="add" data-a="addEnv" data-i="${c.id}">+ Envelope</button></section>`).join('')}
   <button class="add big" data-a="addCat">+ Category</button>`;
 };
 
 const txV = () => {
-  sel = acc(sel) ? sel : S.def;
-  const rows = S.tx.filter(t => t.acct == sel).sort((a, b) => b.date.localeCompare(a.date));
-  const title = t => t.kind == 'move' ? `${esc(envName(t.from))} to ${esc(envName(t.to))}` : esc(t.note || (t.kind == 'inc' ? 'Income' : envName(t.env)));
-  const sub = t => t.date + (t.kind == 'move' ? ' · Envelope transfer' : t.kind == 'spend' ? ' · ' + esc(envName(t.env)) : '');
-  return `<header class="top"><h1>Transactions</h1><div class="acts"><button class="gh" data-a="xfer">Transfer</button><button class="gh" data-a="move">Move envelope money</button><button class="pr" data-a="addTx">New transaction</button></div></header>
-  <div class="chips">${S.accounts.map(a => `<button data-a="pick" data-i="${a.id}" class="${a.id == sel ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>
-  <section class="card">${rows.length ? rows.map(t => `<div class="row2"><div class="l" ${t.kind == 'spend' || t.kind == 'inc' ? `data-a="editTx" data-i="${t.id}" style="cursor:pointer"` : ''}><strong>${title(t)}</strong><small>${sub(t)}</small></div>
-  <b class="${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${t.kind == 'move' ? $$(t.m) : $$(t.amt)}</b><button class="x" data-a="delTx" data-i="${t.id}" aria-label="Delete">✕</button></div>`).join('')
-    : '<div class="empty">No transactions in this account yet.</div>'}</section>`;
+  sel = sel == 'all' || acc(sel) ? sel : S.def;
+  const rows = S.tx.filter(t => sel == 'all' || t.acct == sel).sort((a, b) => b.date.localeCompare(a.date)); let last = '';
+  const title = t => t.kind == 'move' ? `${esc(mvName(t.from))} to ${esc(mvName(t.to))}` : esc(t.note || (t.kind == 'inc' ? 'Paycheck' : envName(t.env)));
+  const sub = t => [t.kind == 'move' ? 'Envelope transfer' : t.kind == 'spend' ? esc(envName(t.env)) : t.kind == 'inc' ? ((t.alloc || []).length ? `Split into ${t.alloc.length} envelopes` : 'Waiting in To assign') : '', sel == 'all' ? esc(acc(t.acct)?.name) : ''].filter(Boolean).join(' · ');
+  return `${head('Activity')}
+  <div class="chips"><button data-a="pick" data-i="all" class="${sel == 'all' ? 'on' : ''}">All</button>${S.accounts.map(a => `<button data-a="pick" data-i="${a.id}" class="${a.id == sel ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>
+  <section class="card">${rows.length ? rows.map(t => { const h = t.date != last ? `<div class="dh">${dayLabel(t.date)}</div>` : ''; last = t.date;
+    const ed = t.kind == 'spend' || t.kind == 'inc';
+    return h + `<div class="row2"><div class="l" ${ed ? `data-a="editTx" data-i="${t.id}" style="cursor:pointer"` : ''}><strong>${title(t)}</strong><small>${sub(t)}</small></div>
+    <b class="${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${t.kind == 'move' ? $$(t.m) : $$(t.amt)}</b>${ed ? '' : `<button class="x" data-a="delTx" data-i="${t.id}" aria-label="Delete">✕</button>`}</div>`; }).join('')
+    : '<div class="empty">Nothing here yet. Tap + to add a paycheck or expense.</div>'}</section>`;
 };
 
-const acctV = () => `<header class="top"><h1>Accounts</h1><div class="acts"><button class="gh" data-a="xfer">Transfer</button><button class="pr" data-a="addAcct">Add account</button></div></header>
-  <div class="sum" style="grid-template-columns:1fr"><div class="last"><span>Total across accounts</span><b>${$$(sum(S.accounts, bal))}</b></div></div>
-  <section class="card">${S.accounts.map(a => `<div class="row2 acct" data-a="editAcct" data-i="${a.id}"><div class="l"><strong>${esc(a.name)}${a.id == S.def ? '<span class="pill">Default</span>' : ''}</strong></div><b>${$$(bal(a))}</b></div>`).join('')}</section>`;
+const planV = () => {
+  const L = envs(), fx = sum(L, e => e.fixed || 0), pc = r2(sum(L, e => e.pct || 0));
+  return `${head('Paycheck plan')}
+  <div class="mini"><div><span>Filled first</span><b>${$$(fx)}</b></div><div><span>Then split</span><b class="${pc > 100 ? 'neg' : ''}">${pc}%</b></div></div>
+  ${S.cats.map(c => `<section class="card"><div class="ch"><h2>${esc(c.name)}</h2><span class="cols"><i>Fixed $</i><i>Rest %</i></span></div>
+  ${c.envs.map(e => `<div class="env"><div class="en">${esc(e.name)}</div>
+  <input class="pl" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" value="${e.fixed || ''}" data-fx="${e.id}" aria-label="Fixed amount for ${esc(e.name)}">
+  <input class="pl" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0" value="${e.pct || ''}" data-pc="${e.id}" aria-label="Percent for ${esc(e.name)}"></div>`).join('')}</section>`).join('') || '<div class="empty">Add envelopes on the Budget page first.</div>'}
+  <section class="card"><div class="ch"><h2>Try a paycheck</h2><input class="pl w" type="number" min="0" inputmode="decimal" value="${S.sample}" data-sample aria-label="Sample paycheck"></div>${pvH(S.sample, true)}</section>`;
+};
+
+const recV = () => `${head('Scheduled', '<button class="pr sm" data-a="addRec">New</button>')}${dueV()}
+  <section class="card">${S.rec.length ? [...S.rec].sort((a, b) => a.next.localeCompare(b.next)).map(r => `<div class="row2 acct" data-a="editRec" data-i="${r.id}"><div class="l"><strong>${esc(r.name)}</strong><small>${FQ[r.freq]} · Next ${fd(r.next)}${r.auto ? ' · Auto' : ''}</small></div><b class="${r.kind == 'inc' ? 'pos' : ''}">${$$(r.amt)}</b></div>`).join('')
+  : '<div class="empty">Add bills and paychecks that repeat.</div>'}</section>`;
+
+const acctV = () => `${head('Accounts', '<button class="pr sm" data-a="addAcct">Add</button>')}
+  <div class="hero"><span>Total across accounts</span><b>${$$(sum(S.accounts, bal))}</b></div>
+  <section class="card">${S.accounts.map(a => `<div class="row2 acct" data-a="editAcct" data-i="${a.id}"><div class="l"><strong>${esc(a.name)}${a.id == S.def ? '<span class="pill">Default</span>' : ''}</strong></div><b>${$$(bal(a))}</b></div>`).join('')}</section>
+  <section class="card"><div class="row2 acct" data-a="csv"><div class="l"><strong>Export transactions</strong></div><span class="mut">CSV</span></div>
+  <div class="row2 acct mbo" data-a="theme"><div class="l"><strong>${S.theme == 'dark' ? 'Light' : 'Dark'} mode</strong></div></div>
+  <div class="row2 acct mbo" data-a="out"><div class="l"><strong>Sign out</strong></div></div></section>`;
+
+const HELP = [
+  ['Set up once', '<ol><li>Add your accounts with today\'s balances. The first one is your default.</li><li>Create envelopes for what you spend on.</li><li>Open Plan and decide how each paycheck should split.</li></ol>'],
+  ['Every paycheck', '<ol><li>Tap + and choose Add paycheck.</li><li>Enter the amount. The preview shows where every dollar goes.</li><li>Save. It lands in Activity and your envelopes fill automatically.</li></ol>'],
+  ['First of the month', 'Open Budget. If To assign shows money, tap Assign money, then Fill from my plan, and save. That\'s the whole setup. Unspent envelope money rolls over on its own.'],
+  ['How the split works', 'Fixed amounts fill first, top to bottom. Whatever is left is divided by the percentages. Example: a $400 check with Rent fixed at $150, Groceries 50% and Fun 50% gives Rent $150, Groceries $125, Fun $125. If a check is too small for every fixed amount, the top ones fill first.'],
+  ['Bills and reminders', 'In Bills, schedule anything that repeats. Choose Post automatically and it adds itself on the date. Paychecks vary, so schedule them as a reminder and enter the amount when it comes due.'],
+  ['Spending', 'Add an expense and pick its envelope. An envelope that goes orange is overspent, so move money into it from another envelope or from To assign.'],
+  ['Use it like an app', 'On iPhone, open the site in Safari, tap Share, then Add to Home Screen.']];
+const helpV = () => `${head('Help')}${HELP.map(([q, a], i) => `<details class="card hp"${i == 0 ? ' open' : ''}><summary>${q}</summary><div>${a.startsWith('<') ? a : `<p>${a}</p>`}</div></details>`).join('')}`;
+
+const pvH = (a, sp) => { const s = sp ? split(a) : [], left = r2(a - sum(s, x => x[1]));
+  return `<div class="pv">${s.map(([i, x]) => `<div><span>${esc(envName(i))}</span><b>${$$(x)}</b></div>`).join('')}<div class="t"><span>To assign</span><b>${$$(left)}</b></div></div>`; };
 
 const onboard = () => {
   const dots = `<div class="dots">${[0, 1, 2].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>`;
   const body = [
-    `<h3>Welcome. Add your accounts.</h3><p>Enter each account with its balance right now. Your first one becomes the default for new transactions, so start with your checking account.</p>
+    `<h3>Welcome. Add your accounts.</h3><p>Enter each account with its balance right now. Your first one becomes the default, so start with checking.</p>
      ${S.accounts.length ? `<ul class="tips">${S.accounts.map(a => `<li><b>${esc(a.name)}</b> · ${$$(a.start)}</li>`).join('')}</ul>` : ''}
      <button class="gh" data-a="addAcct">${S.accounts.length ? 'Add another account' : 'Add your first account'}</button>
      <div class="row"><button class="pr" data-a="next" ${S.accounts.length ? '' : 'disabled'}>Continue</button></div>`,
-    `<h3>Set up your envelopes.</h3><p>Envelopes hold the money you plan to spend, grouped into categories. Start with a common set, or build your own later.</p>
-     ${S.cats.length ? `<ul class="tips">${S.cats.map(c => `<li><b>${esc(c.name)}</b>: ${c.envs.map(e => esc(e.name)).join(', ')}</li>`).join('')}</ul>` : ''}
-     ${S.cats.length ? '' : '<button class="gh" data-a="starter">Use starter envelopes</button>'}
+    `<h3>Set up your envelopes.</h3><p>Envelopes hold money for what you spend on. The starter set includes a suggested paycheck split you can change later.</p>
+     ${S.cats.length ? `<ul class="tips">${S.cats.map(c => `<li><b>${esc(c.name)}</b>: ${c.envs.map(e => esc(e.name)).join(', ')}</li>`).join('')}</ul>` : '<button class="gh" data-a="starter">Use starter envelopes</button>'}
      <div class="row"><button class="gh" data-a="back">Back</button><button class="pr" data-a="next">Continue</button></div>`,
-    `<h3>You're ready.</h3><ul class="tips">
-     <li>Add your paycheck as income, then give every dollar a planned amount until Left to budget hits zero.</li>
-     <li>Log spending under Transactions. It comes out of your default account and the envelope you pick.</li>
-     <li>Use Transfer to move money between accounts and Move envelope money to shift your plan.</li></ul>
-     <div class="row"><button class="gh" data-a="income">Add income</button><button class="pr" data-a="finish">Open my budget</button></div>`][step];
+    `<h3>You're set.</h3><ul class="tips">
+     <li>Tap + to add a paycheck. It splits across your envelopes using your plan.</li>
+     <li>Money that isn't split waits in To assign until you place it.</li>
+     <li>Bills you schedule post on their own.</li></ul>
+     <div class="row"><button class="gh" data-a="finish" data-v="plan">Review my split</button><button class="pr" data-a="finish">Open my budget</button></div>`][step];
   return `<div class="ov ob"><div class="md">${dots}${body}</div></div>`;
 };
 
@@ -116,47 +192,58 @@ const authV = () => { const up = mode == 'up'; return `<div class="auth"><form i
   <button class="pr">${up ? 'Create account' : 'Sign in'}</button>
   <button type="button" class="gh" data-a="mode">${up ? 'I already have an account' : 'New here? Create an account'}</button></form></div>`; };
 
+const NAV = [['budget', 'Budget', '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>'], ['txs', 'Activity', '<path d="M4 6h16M4 12h16M4 18h10"/>'],
+  ['plan', 'Plan', '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'],
+  ['rec', 'Bills', '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/>'], ['accts', 'Accounts', '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 11h18"/>']];
+
 function render() {
   const app = document.getElementById('app');
   document.documentElement.dataset.theme = S?.theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
   if (user === 0) return app.innerHTML = '<div class="auth">Loading…</div>';
   if (!user || !S) return app.innerHTML = authV();
-  const nav = [['budget', 'Budget'], ['txs', 'Transactions'], ['accts', 'Accounts']];
-  app.innerHTML = `<div class="shell"><nav><div class="logo">Tally</div>${nav.map(([v, l]) => `<button data-a="nav" data-v="${v}" class="${view == v ? 'on' : ''}">${l}</button>`).join('')}
-  <span class="sp"></span><button data-a="theme">${S.theme == 'dark' ? 'Light' : 'Dark'} mode</button><button data-a="out">Sign out</button></nav>
-  <main>${{ budget: budgetV, txs: txV, accts: acctV }[view]()}</main></div>
+  const V = { budget: budgetV, txs: txV, plan: planV, rec: recV, accts: acctV, help: helpV };
+  app.innerHTML = `<div class="shell"><nav><div class="logo">Tally</div>${NAV.map(([v, l, p]) => `<button data-a="nav" data-v="${v}" class="${view == v ? 'on' : ''}">${ic(p)}<span>${l}</span></button>`).join('')}
+  <span class="sp"></span><button class="dk" data-a="nav" data-v="help"><span>Help</span></button><button class="dk" data-a="theme"><span>${S.theme == 'dark' ? 'Light' : 'Dark'} mode</span></button><button class="dk" data-a="out"><span>Sign out</span></button></nav>
+  <main class="${anim ? 'in' : ''}">${V[view]()}</main><button class="fab" data-a="fab" aria-label="Add">+</button></div>
   ${S.done ? '' : onboard()}
-  ${modal ? `<div class="ov"><form id="mf" class="md"><h3>${modal.title}</h3>${modal.fields.map(fld).join('')}
-  <div class="row">${modal.del ? '<button type="button" class="del" data-a="mdel">Delete</button>' : ''}<button type="button" class="gh" data-a="close">Cancel</button><button class="pr">Save</button></div></form></div>` : ''}`;
+  ${modal ? `<div class="ov${modal.sheet ? ' sh' : ''}" data-a="ovc">${modal.menu
+    ? `<div class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.menu.map(([f, l]) => `<button class="mi" data-a="go" data-f="${f}">${l}</button>`).join('')}</div>`
+    : `<form id="mf" class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.fields.map(fld).join('')}
+    <div class="row">${modal.del ? '<button type="button" class="del" data-a="mdel">Delete</button>' : ''}<button type="button" class="gh" data-a="close">Cancel</button><button class="pr">Save</button></div></form>`}</div>` : ''}`;
+  anim = 0;
 }
 
 /* ---------- actions ---------- */
-const form = (title, fields, fn, del) => { modal = { title, fields, fn, del }; render(); };
-const sorted = a => a;
+const form = (title, fields, fn, del, live) => { modal = { title, fields, fn, del, live, sheet: 1 }; render(); live?.($('#mf')); };
+const recForm = (r, fn, del) => form(r.id ? 'Edit scheduled' : 'New scheduled', [
+  { n: 'kind', l: 'Type', t: 'seg', o: [['spend', 'Bill'], ['inc', 'Paycheck']], v: r.kind || 'spend' },
+  { n: 'name', l: 'Name', v: r.name }, { n: 'amt', l: 'Amount', t: 'amount', v: r.amt },
+  { n: 'freq', l: 'Repeats', t: 'select', o: Object.entries(FQ), v: r.freq || 'm' }, { n: 'next', l: 'Next date', t: 'date', v: r.next || today() },
+  { n: 'acct', l: 'Account', t: 'select', o: accO(), v: r.acct || S.def }, { n: 'env', l: 'Envelope (bills)', t: 'select', o: envO(), v: r.env || '' },
+  { n: 'auto', l: 'Post automatically', t: 'select', o: [['y', 'Yes'], ['n', 'Ask me first']], v: r.auto ? 'y' : 'n' }], fn, del);
+const recOf = v => ({ kind: v.kind, name: v.name, amt: Math.abs(+v.amt), freq: v.freq, next: v.next, dom: dt(v.next).getDate(), acct: v.acct, env: v.env || null, auto: v.auto == 'y' });
 
 const acts = {
-  nav: d => { view = d.v; render(); },
+  nav: d => { view = d.v; anim = 1; render(); scrollTo(0, 0); },
   theme: () => { S.theme = S.theme == 'dark' ? 'light' : 'dark'; save(); render(); },
   out: () => sb.auth.signOut(),
   close: () => { modal = null; render(); },
+  ovc: (d, e) => { if (e.target.classList.contains('ov') && !e.target.classList.contains('ob')) acts.close(); },
   mdel: () => { if (confirm('Delete this? It can\'t be undone.')) { const f = modal.del; modal = null; f(); save(); render(); } },
   mo: d => { const [y, m] = month.split('-').map(Number), x = new Date(y, m - 1 + +d.n, 1);
     month = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); render(); },
   pick: d => { sel = d.i; render(); },
   mode: () => { mode = mode == 'in' ? 'up' : 'in'; msg = ''; render(); },
-  editTx: d => { const t = S.tx.find(t => t.id == d.i); form('Edit transaction', [
-    { n: 'amt', l: 'Amount', t: 'number', v: Math.abs(t.amt) }, { n: 'date', l: 'Date', t: 'date', v: t.date },
-    { n: 'acct', l: 'Account', t: 'select', o: accO(), v: t.acct },
-    ...(t.kind == 'spend' ? [{ n: 'env', l: 'Envelope', t: 'select', o: envO(), v: t.env || '' }] : []),
-    { n: 'note', l: 'Note', opt: 1, v: t.note }],
-    v => { const a = Math.abs(+v.amt); Object.assign(t, { date: v.date, acct: v.acct, note: v.note, amt: t.kind == 'inc' ? a : -a }); if (t.kind == 'spend') t.env = v.env || null; },
-    () => S.tx = S.tx.filter(x => x != t)); },
   next: () => { step++; render(); }, back: () => { step--; render(); },
-  starter: () => { S.cats = Object.entries(START).map(([n, e]) => ({ id: rid(), name: n, envs: e.map(x => ({ id: rid(), name: x, planned: 0 })) })); save(); render(); },
-  finish: () => { S.done = true; save(); render(); },
-  income: () => acts.addTx({ k: 'inc' }),
+  starter: () => { S.cats = Object.entries(START).map(([n, e]) => ({ id: rid(), name: n, envs: e.map(([x, p]) => ({ id: rid(), name: x, fixed: 0, pct: p })) })); save(); render(); },
+  finish: d => { S.done = true; if (d.v) view = d.v; save(); render(); },
+  fab: () => { modal = { title: 'Add', sheet: 1, menu: [['pay', 'Add paycheck'], ['addTx', 'Add expense'], ['xfer', 'Transfer between accounts'], ['move', 'Move envelope money']] }; render(); },
+  go: d => { modal = null; acts[d.f](); },
+  csv: () => { const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const rows = [['Date', 'Account', 'Type', 'Envelope', 'Amount', 'Note'], ...S.tx.map(t => [t.date, acc(t.acct)?.name, t.kind, t.kind == 'move' ? mvName(t.from) + ' > ' + mvName(t.to) : envName(t.env), t.kind == 'move' ? t.m : t.amt, t.note])];
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' })); a.download = 'tally-transactions.csv'; a.click(); },
 
-  addAcct: () => form('New account', [{ n: 'name', l: 'Name', v: S.accounts.length ? '' : 'E-Checking' }, { n: 'start', l: 'Current balance', t: 'number', v: 0 }],
+  addAcct: () => form('New account', [{ n: 'name', l: 'Name', v: S.accounts.length ? '' : 'E-Checking' }, { n: 'start', l: 'Current balance', t: 'amount', v: 0 }],
     v => { const a = { id: rid(), name: v.name, start: +v.start }; S.accounts.push(a); S.def ||= a.id; }),
   editAcct: d => { const a = acc(d.i); form('Edit account', [{ n: 'name', l: 'Name', v: a.name }, { n: 'start', l: 'Starting balance', t: 'number', v: a.start },
     { n: 'def', l: 'Default account', t: 'select', o: [['y', 'Yes'], ['n', 'No']], v: a.id == S.def ? 'y' : 'n' }],
@@ -164,36 +251,56 @@ const acts = {
     S.accounts.length > 1 && (() => { S.accounts = S.accounts.filter(x => x.id != a.id); S.tx = S.tx.filter(t => t.acct != a.id); if (S.def == a.id) S.def = S.accounts[0].id; })); },
   addCat: () => form('New category', [{ n: 'name', l: 'Name' }], v => S.cats.push({ id: rid(), name: v.name, envs: [] })),
   editCat: d => { const c = S.cats.find(c => c.id == d.i); form('Edit category', [{ n: 'name', l: 'Name', v: c.name }], v => c.name = v.name, () => S.cats = S.cats.filter(x => x != c)); },
-  addEnv: d => { const c = S.cats.find(c => c.id == d.i); form('New envelope', [{ n: 'name', l: 'Name' }, { n: 'pl', l: 'Planned amount', t: 'number', v: 0 }], v => c.envs.push({ id: rid(), name: v.name, planned: +v.pl })); },
-  editEnv: d => { const [c, e] = findEnv(d.i); form('Edit envelope', [{ n: 'name', l: 'Name', v: e.name }, { n: 'pl', l: 'Planned amount', t: 'number', v: e.planned }],
-    v => { e.name = v.name; e.planned = +v.pl; }, () => c.envs = c.envs.filter(x => x != e)); },
+  addEnv: d => { const c = S.cats.find(c => c.id == d.i); form('New envelope', [{ n: 'name', l: 'Name' }], v => c.envs.push({ id: rid(), name: v.name, fixed: 0, pct: 0 })); },
+  editEnv: d => { const [c, e] = findEnv(d.i); form('Edit envelope', [{ n: 'name', l: 'Name', v: e.name }], v => e.name = v.name, () => c.envs = c.envs.filter(x => x != e)); },
 
-  addTx: (d = {}) => form(d.k == 'inc' ? 'New income' : 'New transaction', [
-    { n: 'k', l: 'Type', t: 'select', o: [['spend', 'Expense'], ['inc', 'Income']], v: d.k },
-    { n: 'amt', l: 'Amount', t: 'number' }, { n: 'date', l: 'Date', t: 'date', v: today() },
-    { n: 'acct', l: 'Account', t: 'select', o: accO(), v: sel || S.def },
-    { n: 'env', l: 'Envelope (expenses)', t: 'select', o: envO() }, { n: 'note', l: 'Note', opt: 1 }],
-    v => { const a = Math.abs(+v.amt); S.tx.push({ id: rid(), date: v.date, acct: v.acct, kind: v.k, env: v.k == 'spend' ? v.env : null, amt: v.k == 'inc' ? a : -a, note: v.note }); }),
+  pay: (o = {}) => { const has = envs().some(e => e.fixed > 0 || e.pct > 0); form('Add paycheck', [
+    { n: 'amt', l: 'Amount', t: 'amount', v: o.amt }, { n: 'date', l: 'Date', t: 'date', v: o.date || today() },
+    { n: 'acct', l: 'Deposit to', t: 'select', o: accO(), v: o.acct || S.def }, { n: 'note', l: 'Note', v: o.note || 'Paycheck', opt: 1 },
+    { n: 'sp', l: 'Split with my plan', t: 'seg', o: [['y', 'Yes'], ['n', 'No']], v: has ? 'y' : 'n' }, { t: 'html', h: '<div id="pv"></div>' }],
+    v => { addInc(r2(Math.abs(+v.amt)), v.date, v.acct, v.note || 'Paycheck', v.sp == 'y'); o.after?.(); }, null,
+    f => { const a = +f.amt.value || 0; $('#pv').innerHTML = a > 0 ? pvH(a, f.sp.value == 'y') : ''; }); },
+  addTx: () => form('Add expense', [{ n: 'amt', l: 'Amount', t: 'amount' }, { n: 'env', l: 'Envelope', t: 'select', o: envO() },
+    { n: 'acct', l: 'Account', t: 'select', o: accO(), v: selA() }, { n: 'date', l: 'Date', t: 'date', v: today() }, { n: 'note', l: 'Note', opt: 1 }],
+    v => S.tx.push({ id: rid(), date: v.date, acct: v.acct, kind: 'spend', env: v.env || null, amt: -Math.abs(+v.amt), note: v.note })),
+  editTx: d => { const t = S.tx.find(t => t.id == d.i), sp = t.kind == 'spend'; form(sp ? 'Edit expense' : 'Edit paycheck', [
+    ...(sp ? [{ n: 'amt', l: 'Amount', t: 'amount', v: Math.abs(t.amt) }, { n: 'env', l: 'Envelope', t: 'select', o: envO(), v: t.env || '' }] : []),
+    { n: 'acct', l: 'Account', t: 'select', o: accO(), v: t.acct }, { n: 'date', l: 'Date', t: 'date', v: t.date }, { n: 'note', l: 'Note', opt: 1, v: t.note }],
+    v => { Object.assign(t, { date: v.date, acct: v.acct, note: v.note }); if (sp) { t.amt = -Math.abs(+v.amt); t.env = v.env || null; } },
+    () => S.tx = S.tx.filter(x => x != t)); },
+  delTx: d => { if (!confirm('Delete this transaction?')) return; const t = S.tx.find(t => t.id == d.i);
+    S.tx = S.tx.filter(x => x.id != t.id && !(t.tid && x.tid == t.tid)); save(); render(); },
   xfer: () => S.accounts.length < 2 ? alert('Add a second account first.') : form('Transfer between accounts', [
-    { n: 'from', l: 'From', t: 'select', o: accO(), v: sel || S.def },
-    { n: 'to', l: 'To', t: 'select', o: accO(), v: S.accounts.find(a => a.id != (sel || S.def))?.id },
-    { n: 'amt', l: 'Amount', t: 'number' }, { n: 'date', l: 'Date', t: 'date', v: today() }],
+    { n: 'amt', l: 'Amount', t: 'amount' }, { n: 'from', l: 'From', t: 'select', o: accO(), v: selA() },
+    { n: 'to', l: 'To', t: 'select', o: accO(), v: S.accounts.find(a => a.id != selA())?.id }, { n: 'date', l: 'Date', t: 'date', v: today() }],
     v => { if (v.from == v.to) return; const a = Math.abs(+v.amt), t = rid();
       S.tx.push({ id: rid(), tid: t, date: v.date, acct: v.from, kind: 'xfer', amt: -a, note: 'Transfer to ' + acc(v.to).name },
         { id: rid(), tid: t, date: v.date, acct: v.to, kind: 'xfer', amt: a, note: 'Transfer from ' + acc(v.from).name }); }),
-  move: () => envs().length < 2 ? alert('Add at least two envelopes first.') : form('Move envelope money', [
-    { n: 'from', l: 'From', t: 'select', o: envO().slice(1) }, { n: 'to', l: 'To', t: 'select', o: envO().slice(1), v: envs()[1].id },
-    { n: 'amt', l: 'Amount', t: 'number' }, { n: 'date', l: 'Date', t: 'date', v: today() }],
+  move: () => envs().length < 1 ? alert('Add an envelope first.') : form('Move envelope money', [
+    { n: 'amt', l: 'Amount', t: 'amount' }, { n: 'from', l: 'From', t: 'select', o: [['', 'To assign'], ...envO().slice(1)] },
+    { n: 'to', l: 'To', t: 'select', o: [['', 'To assign'], ...envO().slice(1)], v: envs()[0].id }, { n: 'date', l: 'Date', t: 'date', v: today() }],
     v => { if (v.from != v.to) S.tx.push({ id: rid(), date: v.date, acct: S.def, kind: 'move', from: v.from, to: v.to, m: Math.abs(+v.amt), amt: 0 }); }),
-  delTx: d => { if (!confirm('Delete this transaction?')) return; const t = S.tx.find(t => t.id == d.i);
-    S.tx = S.tx.filter(x => x.id != t.id && !(t.tid && x.tid == t.tid)); save(); render(); },
+  assign: () => form('Assign money', [
+    { t: 'html', h: '<div class="pv t2" id="rem"></div><button type="button" class="gh" data-a="fill">Fill from my plan</button>' },
+    ...S.cats.flatMap(c => [{ t: 'html', h: `<h4>${esc(c.name)}</h4>` }, ...c.envs.map(e => ({ t: 'html', h: `<label class="ar"><span>${esc(e.name)}</span><input name="a_${e.id}" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></label>` }))])],
+    v => { for (const [k, x] of Object.entries(v)) if (k.startsWith('a_') && +x > 0) S.tx.push({ id: rid(), date: today(), acct: S.def, kind: 'move', from: '', to: k.slice(2), m: r2(+x), amt: 0 }); }, null,
+    f => { const left = r2(toAssign() - sum([...f.querySelectorAll('[name^=a_]')], i => +i.value || 0)); $('#rem').innerHTML = `<span>Left to assign</span><b class="${left < 0 ? 'neg' : ''}">${$$(left)}</b>`; }),
+  fill: () => { const m = Object.fromEntries(split(Math.max(0, toAssign())));
+    document.querySelectorAll('#mf [name^=a_]').forEach(i => i.value = m[i.name.slice(2)] || ''); modal.live($('#mf')); },
+
+  addRec: () => recForm({}, v => S.rec.push({ id: rid(), ...recOf(v) })),
+  editRec: d => { const r = S.rec.find(r => r.id == d.i); recForm(r, v => Object.assign(r, recOf(v)), () => S.rec = S.rec.filter(x => x != r)); },
+  postRec: d => { const r = S.rec.find(r => r.id == d.i);
+    if (r.kind == 'inc') return acts.pay({ amt: r.amt, date: r.next, note: r.name, acct: r.acct, after: () => r.next = nxt(r) });
+    postSpend(r, r.next); r.next = nxt(r); save(); render(); },
+  skip: d => { const r = S.rec.find(r => r.id == d.i); r.next = nxt(r); save(); render(); },
 };
 
-document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t) acts[t.dataset.a]?.(t.dataset); });
-
-document.addEventListener('change', e => { const i = e.target.dataset.pl; if (!i) return;
-  findEnv(i)[1].planned = Math.max(0, +e.target.value || 0); save(); render(); });
-
+document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t) acts[t.dataset.a]?.(t.dataset, e); });
+document.addEventListener('input', e => { if (modal?.live && e.target.form) modal.live(e.target.form); });
+document.addEventListener('change', e => { const d = e.target.dataset, v = Math.max(0, +e.target.value || 0);
+  if (d.fx) findEnv(d.fx)[1].fixed = v; else if (d.pc) findEnv(d.pc)[1].pct = v; else if (d.sample !== undefined) S.sample = v; else return;
+  save(); render(); });
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const v = Object.fromEntries(new FormData(e.target));
@@ -206,5 +313,4 @@ document.addEventListener('submit', async e => {
     if (msg) { if (!error) mode = 'in'; render(); }
   }
 });
-
 render();
