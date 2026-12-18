@@ -2,7 +2,7 @@
 [data-bg=plain]{--bg:#f2f3f5}
 [data-theme=dark]{--acc:color-mix(in srgb,var(--accr) 58%,#fff);--on:#0b1017;--ink:#e8eef6;--mut:#92a2b6;--line:#26344a;--card:#161f2b;--bg:#0e141c;--tint:color-mix(in srgb,var(--acc) 16%,#161f2b);--neg:#ff936b;--pos:#4fd6a3;color-scheme:dark}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;scrollbar-gutter:stable}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Manrope,system-ui,sans-serif;overscroll-behavior-y:none}
 button,input,select{font:inherit;color:inherit;touch-action:manipulation}
 input,select{font-size:16px}
@@ -19,8 +19,8 @@ nav button svg{width:20px;height:20px;flex:none}
 nav button:hover,nav button.on{background:var(--tint);color:var(--acc)}
 .logo{font-weight:800;font-size:22px;padding:0 14px 22px;letter-spacing:-.03em}
 .sp{flex:1}
-main{padding:34px;max-width:860px;width:100%;margin:0 auto}
-main.in{animation:up .28s ease-out}
+main{padding:34px;max-width:860px;width:100%;margin:0 auto;overflow-x:clip}
+main.in{animation:up .28s ease-out;overflow-y:clip}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:12px}
 .hx{display:flex;align-items:center;gap:10px}
 h1{margin:0;font-size:30px;letter-spacing:-.03em;font-weight:800}
@@ -221,6 +221,8 @@ h1{font-size:26px}
 .grip{display:grid;place-items:center;width:30px;height:30px;margin-right:6px;color:var(--mut);touch-action:none;cursor:grab;flex:none;border-radius:8px;animation:gripIn .3s cubic-bezier(.4,0,.2,1) both}
 .grip svg{width:20px;height:20px;pointer-events:none}
 @keyframes gripIn{from{opacity:0;width:0;margin-right:0}to{opacity:1;width:30px;margin-right:6px}}
+@keyframes gripOut{from{opacity:1;width:30px;margin-right:6px}to{opacity:0;width:0;margin-right:0}}
+.mc.leaving .grip{animation:gripOut .28s cubic-bezier(.4,0,.2,1) both}
 .ch h2{flex:1}
 .mc.editing{-webkit-user-select:none;user-select:none}
 .ph{border:1.5px dashed var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);border-radius:12px;margin:2px 0}

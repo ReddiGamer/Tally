@@ -256,6 +256,7 @@ const NAV = [['budget', 'Budget', '<circle cx="12" cy="12" r="9"/><path d="M12 3
   ['plan', 'Plan', '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', 1]];
 
 function render() {
+  document.querySelectorAll('.lift').forEach(x => { if (!dg || x !== dg.fl) x.remove(); });
   const app = document.getElementById('app');
   const R = document.documentElement; R.dataset.theme = S?.theme || 'light'; R.dataset.bg = S?.bgs || 'tint'; R.style.setProperty('--accr', S?.accent || '#2457d6');
   if (user === 0) return app.innerHTML = '<div class="auth">Loading…</div>';
@@ -300,7 +301,10 @@ const acts = {
     if (x.acct && [...f.acct.options].some(o => o.value == x.acct)) f.acct.value = x.acct;
     if (!f.amt.value && x.amt[1] >= 2) f.amt.value = (+x.amt[0]).toFixed(2);
     $('#sg').innerHTML = ''; sgList = []; modal.live?.(f); },
-  toggleEdit: () => { editMode = !editMode; render(); },
+  toggleEdit: () => { if (!editMode) { editMode = true; return render(); }
+    const mc = $('.mc'); if (mc?.classList.contains('leaving')) return;
+    if (!mc) { editMode = false; return render(); }
+    mc.classList.add('leaving'); setTimeout(() => { editMode = false; render(); }, 280); },
   sort: d => { txSort = txSort.k == d.k ? { k: d.k, d: -txSort.d } : { k: d.k, d: d.k == 'desc' || d.k == 'env' ? 1 : -1 }; render(); },
   nav: d => { editMode = false; view = d.v; anim = 1; render(); scrollTo(0, 0); },
   setTheme: d => { S.theme = d.v; S.themeSet = 1; save(); render(); },
@@ -508,7 +512,7 @@ function dgFrame() {
 }
 function dgScroll() { if (!dg) return; dg.sraf = 0; if (!dg.sc) return; scrollBy(0, dg.sc * 14); dgPlace(); dg.sraf = requestAnimationFrame(dgScroll); }
 document.addEventListener('pointerdown', e => {
-  const g = e.target.closest('.grip'); if (!g || !editMode || dg) return;
+  const g = e.target.closest('.grip'); if (!g || !editMode || dg || g.closest('.leaving')) return;
   e.preventDefault();
   const isCat = g.dataset.drag == 'cat', el = g.closest(isCat ? '.cat' : '.env'), r = el.getBoundingClientRect();
   const ph = document.createElement('div'); ph.className = 'ph' + (isCat ? ' phc' : ''); ph.style.height = r.height + 'px';
@@ -527,7 +531,7 @@ const dgEnd = ev => {
   if (d.isCat) { const ids = [...document.querySelectorAll('.cat[data-cid]:not(.src), .phc')].map(x => x == d.ph ? d.id : x.dataset.cid); S.cats = ids.map(i => S.cats.find(c => c.id == i)); }
   else { const tgt = d.ph.closest('.cat'), [c, e0] = findEnv(d.id), t = S.cats.find(x => x.id == tgt.dataset.cid), i = [...tgt.querySelectorAll('.env:not(.src), .ph')].indexOf(d.ph);
     c.envs = c.envs.filter(x => x != e0); t.envs.splice(i, 0, e0); }
-  save(); setTimeout(render, 270);
+  save(); setTimeout(() => { render(); d.fl.remove(); }, 270);
 };
 document.addEventListener('pointerup', dgEnd); document.addEventListener('pointercancel', dgEnd);
 render();
