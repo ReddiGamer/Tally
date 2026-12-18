@@ -26,14 +26,15 @@ const ic = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 const FQ = { w: 'Weekly', b: 'Every 2 weeks', m: 'Monthly' };
 const PAL = [['#2457d6', 'Blue'], ['#0f8a5f', 'Green'], ['#d9480f', 'Orange'], ['#8b3fd1', 'Purple'], ['#d6336c', 'Pink'], ['#0b7285', 'Teal'], ['#b8860b', 'Gold'], ['#5c6b7a', 'Slate']];
 const ACCENTS = [['#2457d6', 'Cobalt'], ['#0f8a5f', 'Forest'], ['#7c3aed', 'Violet'], ['#d6336c', 'Rose'], ['#e8590c', 'Tangerine'], ['#0b7285', 'Teal'], ['#1f2937', 'Graphite']];
-const COG = '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>';
+const COG = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>';
+const ORD = ['txs', 'goals', 'budget', 'rec', 'accts'];
 const cc = (c, i) => c.color || PAL[i % PAL.length][0];
 const mvIn = (a, x, d) => { const i = a.indexOf(x), j = i + d; if (j < 0 || j >= a.length) return; a.splice(i, 1); a.splice(j, 0, x); };
 const START = { Housing: [['Rent', 25], ['Utilities', 5], ['Internet', 2]], Food: [['Groceries', 15], ['Dining Out', 5]],
   Transportation: [['Gas', 8], ['Car Insurance', 5]], Lifestyle: [['Subscriptions', 3], ['Fun Money', 7], ['Clothing', 3]],
   Savings: [['Emergency Fund', 12], ['Goals', 10]] };
 
-let user = 0, S, view = 'budget', sel, modal, step = 0, msg = '', mode = 'in', mail = '', anim = 0, month = today().slice(0, 7);
+let user = 0, S, view = 'budget', sel, modal, step = 0, msg = '', mode = 'in', mail = '', anim = 0, mdir = 0, navPrev = -1, month = today().slice(0, 7);
 const blank = () => ({ done: false, def: null, accounts: [], cats: [], tx: [], rec: [], goals: [], sample: 500,
   theme: 'light', themeSet: 1, accent: '#2457d6', bgs: 'tint' });
 
@@ -109,39 +110,39 @@ const selA = () => sel && sel != 'all' && acc(sel) ? sel : S.def;
 const fld = f => f.c ? `<div class="${f.c}">${fld0(f)}</div>` : fld0(f);
 const fld0 = f => f.t == 'html' ? f.h
   : f.t == 'seg' ? `<div class="fs"><span>${f.l}</span><div class="seg">${f.o.map(([v, l]) => `<label><input type="radio" name="${f.n}" value="${v}"${v == f.v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div></div>`
-  : f.t == 'amount' ? `<label class="amt">${f.l}<div><i>$</i><input name="${f.n}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${esc(f.v)}" required></div></label>`
+  : f.t == 'amount' ? `<label class="amt">${f.l}<div><i>$</i><input name="${f.n}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${esc(f.v)}" ${f.opt ? '' : 'required'}></div></label>`
   : `<label>${f.l}${f.t == 'select'
     ? `<select name="${f.n}">${f.o.map(([v, l]) => `<option value="${esc(v)}"${v == f.v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`
     : `<input name="${f.n}" type="${f.t || 'text'}" value="${esc(f.v)}" ${f.t == 'number' ? 'step="0.01" inputmode="decimal"' : ''} ${f.opt ? '' : 'required'}>`}</label>`;
 
 const head = (t, x = '') => `<header class="top"><h1>${t}</h1><div class="hx">${x}<button class="icb gear" data-a="nav" data-v="settings" aria-label="Settings">${ic(COG)}</button></div></header>`;
-const mnav = () => `<div class="mo"><button data-a="mo" data-n="-1" aria-label="Previous month">‹</button><span>${new Date(month + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric' })}</span><button data-a="mo" data-n="1" aria-label="Next month">›</button></div>`;
+const mnav = () => `<div class="mo"><button data-a="mo" data-n="-1" aria-label="Previous month">‹</button><span class="mlab${mdir ? mdir > 0 ? ' mnext' : ' mprev' : ''}">${new Date(month + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric' })}</span><button data-a="mo" data-n="1" aria-label="Next month">›</button></div>`;
 
 const dueV = () => due().length ? `<section class="card due"><div class="ch"><h2>Due now</h2></div>${due().map(r => `<div class="row2"><div class="l"><strong>${esc(r.name)}</strong><small>${fd(r.next)} · ${$$(r.amt)}</small></div>
   <button class="gh sm" data-a="skip" data-i="${r.id}">Skip</button><button class="pr sm" data-a="postRec" data-i="${r.id}">${r.kind == 'inc' ? 'Add' : 'Post'}</button></div>`).join('')}</section>` : '';
 
-const goalNeed = (e, av) => { if (!e.by || av >= e.target) return ''; const n = new Date(), b = dt(e.by), m = Math.max(1, (b.getFullYear() - n.getFullYear()) * 12 + b.getMonth() - n.getMonth());
+const goalNeed = (e, av) => { if (!e.by || !(e.target > 0) || av >= e.target) return ''; const n = new Date(), b = dt(e.by), m = Math.max(1, (b.getFullYear() - n.getFullYear()) * 12 + b.getMonth() - n.getMonth());
   return `<small>${$$(Math.ceil((e.target - av) / m))}/mo by ${fd(e.by)}</small>`; };
 
 const budgetV = () => {
-  const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && inMo(t)), t => t.amt);
+  const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && inMo(t)), t => t.amt), mc = mdir ? mdir > 0 ? ' mnext' : ' mprev' : '';
   return `${head('Budget', mnav())}
   <div class="hero"><span>To assign</span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button></div></div>
-  <div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
-  <button class="linkrow" data-a="nav" data-v="plan"><span>Paycheck plan</span><i>›</i></button>
+  <div class="mc${mc}"><div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
   ${dueV()}
   ${S.cats.map((c, ci) => `<section class="card cat" style="--c:${cc(c, ci)}"><div class="ch"><h2>${esc(c.name)}</h2><button class="ed" data-a="editCat" data-i="${c.id}">Edit</button></div>
   ${c.envs.map(e => { const [f, s] = fl(e, inMo), [fa, sa] = fl(e, upTo), pool = fa - sa + s, av = r2(pool - s), p = pool > 0 ? Math.min(100, s / pool * 100) : s > 0 ? 100 : 0;
     return `<div class="env" data-a="editEnv" data-i="${e.id}"><div class="en">${esc(e.name)}<div class="bar"><u class="${av < 0 ? 'over' : ''}" style="width:${p}%"></u></div></div>
     <div class="ev"><b class="${av < 0 ? 'neg' : ''}">${$$(av)}</b>${s ? `<small>${$$(s)} spent</small>` : ''}</div></div>`; }).join('')}
-  <button class="add" data-a="addEnv" data-i="${c.id}">+ Envelope</button></section>`).join('') || '<div class="empty">No envelopes yet. Add a category or a goal to start.</div>'}
-  <div class="acts dash"><button class="add big" data-a="addCat">+ Category</button></div>`;
+  <button class="add" data-a="addEnv" data-i="${c.id}">+ Envelope</button></section>`).join('') || '<div class="empty">Add a category to start your budget.</div>'}
+  <div class="acts dash"><button class="add big" data-a="addCat">+ Category</button></div>
+  <button class="linkrow mbo" data-a="nav" data-v="plan"><span>Paycheck plan</span><i>›</i></button></div>`;
 };
 
 const txV = () => {
   sel = sel == 'all' || acc(sel) || S.goals.find(g => g.id == sel) ? sel : S.def;
-  const rows = S.tx.filter(t => sel == 'all' || t.acct == sel || t.goal == sel).sort((a, b) => b.date.localeCompare(a.date)); let last = '';
-  const title = t => t.kind == 'move' ? `${esc(mvName(t.from))} to ${esc(mvName(t.to))}` : esc(t.note || (t.kind == 'inc' ? 'Paycheck' : envName(t.env)));
+  const rows = S.tx.filter(t => t.kind != 'move' && (sel == 'all' || t.acct == sel || t.goal == sel)).sort((a, b) => b.date.localeCompare(a.date)); let last = '';
+  const title = t => t.kind == 'move' ? `${esc(mvName(t.from))} to ${esc(mvName(t.to))}` : esc(t.note || (t.kind == 'inc' ? 'Deposit' : envName(t.env)));
   const sub = t => [t.kind == 'move' ? 'Envelope transfer' : t.kind == 'spend' ? esc(envName(t.env)) : t.kind == 'inc' ? ((t.alloc || []).length ? `Split into ${t.alloc.length} envelopes` : 'Waiting in To assign') : '', sel == 'all' ? esc(holder(t)) : ''].filter(Boolean).join(' · ');
   return `${head('Transactions', '<button class="pr dko" data-a="addTx">Add transaction</button>')}
   <div class="chips"><button data-a="pick" data-i="all" class="${sel == 'all' ? 'on' : ''}">All</button>${[...S.accounts, ...S.goals].map(a => `<button data-a="pick" data-i="${a.id}" class="${a.id == sel ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>
@@ -173,22 +174,21 @@ const acctV = () => `${head('Accounts', '<button class="pr sm" data-a="addAcct">
   <section class="card">${S.accounts.map(a => `<div class="row2 acct" data-a="editAcct" data-i="${a.id}"><div class="l"><strong>${esc(a.name)}${a.id == S.def ? '<span class="pill">Default</span>' : ''}</strong></div><b>${$$(bal(a))}</b></div>`).join('')}</section>`;
 
 const goalV = () => `${head('Goals', '<button class="pr sm" data-a="addGoal">New goal</button>')}
-  <div class="hero"><span>Saved toward goals</span><b>${$$(sum(S.goals, gbal))}</b></div>
-  ${S.goals.map((g, i) => { const b = gbal(g), p = g.target > 0 ? Math.min(100, Math.max(0, b) / g.target * 100) : 0;
-    return `<section class="card cat goal" style="--c:${PAL[i % PAL.length][0]}"><div class="gtop" data-a="editGoal" data-i="${g.id}"><div><strong>${esc(g.name)}</strong><small>${$$(b)} of ${$$(g.target)}</small>${goalNeed(g, b)}</div><b>${Math.floor(p)}%</b></div>
-    <div class="bar"><u class="${b >= g.target ? 'done' : ''}" style="width:${p}%"></u></div>
-    <div class="acts"><button class="gh sm" data-a="goalIn" data-i="${g.id}">Add money</button><button class="gh sm" data-a="goalOut" data-i="${g.id}">Take out</button><button class="gh sm" data-a="goalRec" data-i="${g.id}">Schedule</button></div></section>`; }).join('')
-  || '<div class="empty">Create a goal to start saving toward it.</div>'}`;
+  <div class="hero"><span>Saved in goals</span><b>${$$(sum(S.goals, gbal))}</b></div>
+  ${S.goals.map((g, i) => { const b = gbal(g), t = g.target > 0, p = t ? Math.min(100, Math.max(0, b) / g.target * 100) : 0;
+    return `<section class="card cat goal" style="--c:${PAL[i % PAL.length][0]}"><div class="gtop"><strong>${esc(g.name)}</strong><button class="ed" data-a="editGoal" data-i="${g.id}">Edit</button></div>
+    <div class="gbal">${$$(b)}</div>${t ? `<div class="bar"><u class="${b >= g.target ? 'done' : ''}" style="width:${p}%"></u></div><small class="gsub">of ${$$(g.target)}</small>${goalNeed(g, b)}` : ''}</section>`; }).join('')
+  || '<div class="empty">Create a goal. It works like a savings account.</div>'}`;
 
 const HELP = [
   ['Set up once', '<ol><li>Add your accounts with today\'s balances. The first one is your default.</li><li>Create envelopes for what you spend on.</li><li>Open Plan and decide how each paycheck should split.</li></ol>'],
-  ['Every paycheck', '<ol><li>Tap + and set the type to Paycheck, or use Add paycheck on Budget.</li><li>Enter the amount. The preview shows where every dollar goes.</li><li>Save. It lands in Transactions and your envelopes fill automatically.</li></ol>'],
+  ['Every paycheck', '<ol><li>Tap + and set the type to Deposit, or use Add paycheck on Budget.</li><li>Enter the amount. The preview shows where every dollar goes.</li><li>Save. It lands in Transactions and your envelopes fill automatically.</li></ol>'],
   ['First of the month', 'Open Budget. If To assign shows money, tap Assign money, then Fill from my plan, and save. That\'s the whole setup. Unspent envelope money rolls over on its own.'],
   ['How the split works', 'Fixed amounts fill first, top to bottom. Whatever is left is divided by the percentages. Example: a $400 check with Rent fixed at $150, Groceries 50% and Fun 50% gives Rent $150, Groceries $125, Fun $125. If a check is too small for every fixed amount, the top ones fill first.'],
   ['Scheduled', 'Schedule anything that repeats: bills, paychecks, or transfers into your goals. For weekly items you pick the day of the week. Choose Post automatically and it adds itself on the date. Paychecks vary, so leave them on Ask me first and enter the amount when it comes due.'],
-  ['Spending', 'Add an expense and pick its envelope. An envelope that goes orange is overspent, so move money into it from another envelope or from To assign.'],
-  ['Transfers', 'Tap +, then choose Transfer to move money between accounts and goals, or Envelope to move money between envelopes. Every transfer shows up in Transactions.'],
-  ['Goals', 'Goals work like savings accounts. Create one on the Goals page, then use Add money and Take out to move money between it and your accounts, or tap Schedule for a repeating deposit. Add a date and Tally shows how much to set aside each month.'],
+  ['Spending', 'Add a debit and pick its envelope. An envelope that goes orange is overspent, so move money into it from another envelope or from To assign.'],
+  ['Transfers', 'Tap +, then choose Transfer to move money between accounts and goals. To shift money between envelopes, tap an envelope and choose Move money.'],
+  ['Goals', 'A goal works like a savings account that never resets. Create one on the Goals page, then tap Edit to add money, take money out, or schedule a repeating deposit. A goal amount is optional.'],
   ['Customize', 'Tap Edit on a category, or tap any envelope, to rename, recolor, reorder, move or delete it. Deleting returns its money to To assign. Colors and dark mode live in Settings.'],
   ['Use it like an app', 'On iPhone, open the site in Safari, tap Share, then Add to Home Screen.']];
 const helpV = () => `${head('Help', '<button class="gh sm" data-a="nav" data-v="settings">Back</button>')}${HELP.map(([q, a], i) => `<details class="card hp"${i == 0 ? ' open' : ''}><summary>${q}</summary><div>${a.startsWith('<') ? a : `<p>${a}</p>`}</div></details>`).join('')}`;
@@ -246,7 +246,8 @@ function render() {
   if (user === 0) return app.innerHTML = '<div class="auth">Loading…</div>';
   if (!user || !S) return app.innerHTML = authV();
   const V = { budget: budgetV, txs: txV, plan: planV, rec: recV, goals: goalV, accts: acctV, help: helpV, settings: setV };
-  app.innerHTML = `<div class="shell"><nav><div class="logo">Tally</div>${NAV.map(([v, l, p, d]) => `<button data-a="nav" data-v="${v}" class="${view == v ? 'on' : ''}${d ? ' dk' : ''}">${ic(p)}<span>${l}</span></button>`).join('')}
+  const idx = ORD.indexOf(view), from = navPrev < 0 ? idx : navPrev;
+  app.innerHTML = `<div class="shell"><nav style="--i:${from};--o:${idx < 0 ? 0 : 1}"><div class="logo">Tally</div>${NAV.map(([v, l, p, d]) => `<button data-a="nav" data-v="${v}" class="${view == v ? 'on' : ''}${d ? ' dk' : ''}">${ic(p)}<span>${l}</span></button>`).join('')}
   <span class="sp"></span><button class="dk${view == 'settings' || view == 'help' ? ' on' : ''}" data-a="nav" data-v="settings">${ic(COG)}<span>Settings</span></button></nav>
   <main class="${anim ? 'in' : ''}">${V[view]()}</main><button class="fab" data-a="addTx" aria-label="Add transaction"><b>+</b><em>Add transaction</em></button></div>
   ${S.done ? '' : onboard()}
@@ -254,14 +255,15 @@ function render() {
     ? `<div class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.menu.map(([f, l]) => `<button class="mi" data-a="go" data-f="${f}">${l}</button>`).join('')}</div>`
     : `<form id="mf" class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.fields.map(fld).join('')}
     <div class="row">${modal.del ? '<button type="button" class="del" data-a="mdel">Delete</button>' : ''}<button type="button" class="gh" data-a="close">Cancel</button><button class="pr">Save</button></div></form>`}</div>` : ''}`;
-  anim = 0;
+  navPrev = idx; if (idx >= 0 && idx != from) requestAnimationFrame(() => requestAnimationFrame(() => $('nav')?.style.setProperty('--i', idx)));
+  anim = 0; mdir = 0;
 }
 
 /* ---------- actions ---------- */
 const form = (title, fields, fn, del, live) => { modal = { title, fields, fn, del, live, sheet: 1 }; render(); live?.($('#mf')); };
 const alignWd = (s, wd) => { let d = s; for (let i = 0; i < 7 && dt(d).getDay() != wd; i++) d = addDays(d, 1); return d; };
 const recForm = (r, fn, del) => { const h = holdO(), a0 = r.from || 'a:' + S.def; return form(r.id ? 'Edit scheduled' : 'New scheduled', [
-  { n: 'kind', l: 'Type', t: 'seg', o: [['spend', 'Expense'], ['inc', 'Paycheck'], ['xfer', 'Transfer']], v: r.kind || 'spend' },
+  { n: 'kind', l: 'Type', t: 'seg', o: [['spend', 'Debit'], ['inc', 'Deposit'], ['xfer', 'Transfer']], v: r.kind || 'spend' },
   { n: 'name', l: 'Name', v: r.name }, { n: 'amt', l: 'Amount', t: 'amount', v: r.amt },
   { n: 'from', l: 'From', t: 'select', o: h, v: a0, c: 'k_xfer' }, { n: 'to', l: 'To', t: 'select', o: h, v: r.to || (h.find(x => x[0] != a0) || h[0])[0], c: 'k_xfer' },
   { n: 'acct', l: 'Account', t: 'select', o: accO(), v: r.acct || S.def, c: 'k_spend k_inc' }, { n: 'env', l: 'Envelope', t: 'select', o: envO(), v: r.env || '', c: 'k_spend' },
@@ -289,7 +291,7 @@ const acts = {
   ovc: (d, e) => { if (e.target.classList.contains('ov') && !e.target.classList.contains('ob')) acts.close(); },
   mdel: () => { if (confirm('Delete this? It can\'t be undone.')) { const f = modal.del; modal = null; f(); save(); render(); } },
   mo: d => { const [y, m] = month.split('-').map(Number), x = new Date(y, m - 1 + +d.n, 1);
-    month = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); render(); },
+    month = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); mdir = +d.n; render(); },
   pick: d => { sel = d.i; render(); },
   mode: () => { mode = mode == 'in' ? 'up' : 'in'; msg = ''; render(); },
   next: () => { step++; render(); }, back: () => { step--; render(); },
@@ -310,11 +312,12 @@ const acts = {
   editCat: d => { const c = S.cats.find(c => c.id == d.i); form('Edit category', [{ n: 'name', l: 'Name', v: c.name }, { n: 'color', l: 'Color', t: 'select', o: PAL, v: cc(c, S.cats.indexOf(c)) },
     { t: 'html', h: `<div class="row mv"><button type="button" class="gh sm" data-a="catUp" data-i="${c.id}">Move up</button><button type="button" class="gh sm" data-a="catDown" data-i="${c.id}">Move down</button></div>` }],
     v => { c.name = v.name; c.color = v.color; }, () => S.cats = S.cats.filter(x => x != c)); },
-  addGoal: () => form('New goal', [{ n: 'name', l: 'Name' }, { n: 'target', l: 'Goal amount', t: 'amount' }, { n: 'start', l: 'Saved so far', t: 'amount', v: 0 }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1 }],
-    v => S.goals.push({ id: rid(), name: v.name, target: Math.abs(+v.target), start: Math.abs(+v.start) || 0, by: v.by || '' })),
-  editGoal: d => { const g = S.goals.find(g => g.id == d.i); form('Edit goal', [{ n: 'name', l: 'Name', v: g.name }, { n: 'target', l: 'Goal amount', t: 'number', v: g.target },
-    { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1, v: g.by || '' }],
-    v => { g.name = v.name; g.target = Math.abs(+v.target); g.by = v.by || ''; },
+  addGoal: () => form('New goal', [{ n: 'name', l: 'Name' }, { n: 'start', l: 'Starting balance', t: 'amount', v: 0, opt: 1 }, { n: 'target', l: 'Goal amount (optional)', t: 'number', opt: 1 }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1 }],
+    v => S.goals.push({ id: rid(), name: v.name, target: Math.abs(+v.target) || 0, start: +v.start || 0, by: v.by || '' })),
+  editGoal: d => { const g = S.goals.find(g => g.id == d.i); form('Edit goal', [{ n: 'name', l: 'Name', v: g.name },
+    { t: 'html', h: `<div class="gact"><button type="button" class="gh" data-a="goalIn" data-i="${g.id}">Add money</button><button type="button" class="gh" data-a="goalOut" data-i="${g.id}">Take out</button><button type="button" class="gh" data-a="goalRec" data-i="${g.id}">Schedule deposit</button></div>` },
+    { n: 'target', l: 'Goal amount (optional)', t: 'number', opt: 1, v: g.target || '' }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1, v: g.by || '' }],
+    v => { g.name = v.name; g.target = Math.abs(+v.target) || 0; g.by = v.by || ''; },
     () => { const ts = S.tx.filter(t => t.goal == g.id).map(t => t.tid); S.tx = S.tx.filter(t => t.goal != g.id && !ts.includes(t.tid)); S.goals = S.goals.filter(x => x != g);
       S.rec = S.rec.filter(r => r.from != 'g:' + g.id && r.to != 'g:' + g.id); }); },
   goalIn: d => acts.addTx({ k: 'xfer', to: 'g:' + d.i }),
@@ -322,26 +325,26 @@ const acts = {
   goalRec: d => recForm({ kind: 'xfer', to: 'g:' + d.i, name: S.goals.find(g => g.id == d.i).name + ' deposit' }, addRecFn),
   addEnv: d => { const c = S.cats.find(c => c.id == d.i); form('New envelope', [{ n: 'name', l: 'Name' }], v => c.envs.push({ id: rid(), name: v.name, fixed: 0, pct: 0 })); },
   editEnv: d => { const [c, e] = findEnv(d.i); form('Edit envelope', [{ n: 'name', l: 'Name', v: e.name }, { n: 'cat', l: 'Category', t: 'select', o: S.cats.map(x => [x.id, x.name]), v: c.id },
-    { t: 'html', h: `<div class="row mv"><button type="button" class="gh sm" data-a="envUp" data-i="${e.id}">Move up</button><button type="button" class="gh sm" data-a="envDown" data-i="${e.id}">Move down</button></div>` }],
+    { t: 'html', h: `<div class="row mv"><button type="button" class="gh sm" data-a="envUp" data-i="${e.id}">Move up</button><button type="button" class="gh sm" data-a="envDown" data-i="${e.id}">Move down</button></div><button type="button" class="gh" data-a="moveEnv" data-i="${e.id}">Move money to another envelope</button>` }],
     v => { e.name = v.name; if (v.cat != c.id) { c.envs = c.envs.filter(x => x != e); S.cats.find(x => x.id == v.cat).envs.push(e); } },
     () => c.envs = c.envs.filter(x => x != e)); },
 
-  pay: (o = {}) => acts.addTx({ ...o, k: 'inc' }),
+  pay: (o = {}) => acts.addTx({ ...o, note: o.note || 'Paycheck', k: 'inc' }),
   xfer: () => acts.addTx({ k: 'xfer' }),
-  move: () => acts.addTx({ k: 'move' }),
+  moveEnv: d => { const eo = [['', 'To assign'], ...envO().slice(1)]; form('Move money', [{ n: 'amt', l: 'Amount', t: 'amount' }, { n: 'ef', l: 'From', t: 'select', o: eo, v: d.i },
+    { n: 'et', l: 'To', t: 'select', o: eo, v: envs().find(x => x.id != d.i)?.id || '' }, { n: 'date', l: 'Date', t: 'date', v: today() }],
+    v => { if (v.ef != v.et) S.tx.push({ id: rid(), date: v.date, acct: S.def, kind: 'move', from: v.ef, to: v.et, m: r2(Math.abs(+v.amt)), amt: 0 }); }); },
   addTx: (o = {}) => { const has = envs().some(e => e.fixed > 0 || e.pct > 0), h = holdO(), fr = o.from || 'a:' + S.def, eo = [['', 'To assign'], ...envO().slice(1)]; form('Add transaction', [
-    { n: 'k', l: 'Type', t: 'seg', o: [['spend', 'Expense'], ['inc', 'Paycheck'], ['xfer', 'Transfer'], ['move', 'Envelope']], v: o.k || 'spend' },
+    { n: 'k', l: 'Type', t: 'seg', o: [['spend', 'Debit'], ['inc', 'Deposit'], ['xfer', 'Transfer']], v: o.k || 'spend' },
     { n: 'amt', l: 'Amount', t: 'amount', v: o.amt },
     { n: 'env', l: 'Envelope', t: 'select', o: envO(), c: 'k_spend' },
     { n: 'acct', l: 'Account', t: 'select', o: accO(), v: o.acct || selA(), c: 'k_spend k_inc' },
     { n: 'from', l: 'From', t: 'select', o: h, v: fr, c: 'k_xfer' }, { n: 'to', l: 'To', t: 'select', o: h, v: o.to || (h.find(x => x[0] != fr) || h[0])[0], c: 'k_xfer' },
-    { n: 'ef', l: 'From envelope', t: 'select', o: eo, c: 'k_move' }, { n: 'et', l: 'To envelope', t: 'select', o: eo, v: envs()[0]?.id, c: 'k_move' },
     { n: 'date', l: 'Date', t: 'date', v: o.date || today() }, { n: 'note', l: 'Note', opt: 1, v: o.note },
     { n: 'sp', l: 'Split with my plan', t: 'seg', o: [['y', 'Yes'], ['n', 'No']], v: has ? 'y' : 'n', c: 'k_inc' }, { t: 'html', h: '<div id="pv" class="k_inc"></div>' }],
     v => { const a = r2(Math.abs(+v.amt));
-      if (v.k == 'inc') addInc(a, v.date, v.acct, v.note || 'Paycheck', v.sp == 'y');
+      if (v.k == 'inc') addInc(a, v.date, v.acct, v.note || 'Deposit', v.sp == 'y');
       else if (v.k == 'xfer') { if (v.from == v.to) alert('Pick two different places.'); else xfer2(v.from, v.to, a, v.date, v.note); }
-      else if (v.k == 'move') { if (v.ef != v.et) S.tx.push({ id: rid(), date: v.date, acct: S.def, kind: 'move', from: v.ef, to: v.et, m: a, amt: 0 }); }
       else S.tx.push({ id: rid(), date: v.date, acct: v.acct, kind: 'spend', env: v.env || null, amt: -a, note: v.note });
       o.after?.(); }, null,
     f => { const k = f.k.value, a = +f.amt.value || 0;
