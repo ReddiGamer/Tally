@@ -100,7 +100,7 @@ function split(a) {
   if (tp > 0) for (const e of L) if (e.pct > 0) { const x = Math.floor(left * e.pct / Math.max(tp, 100) * 100) / 100; m.set(e.id, r2((m.get(e.id) || 0) + x)); }
   return [...m].filter(([, x]) => x > 0);
 }
-const addInc = (a, d, acct, note, sp) => S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, alloc: sp && acc(acct)?.bud !== false ? split(a) : [] });
+const addInc = (a, d, acct, note, sp, env) => S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, env: env || null, alloc: acc(acct)?.bud === false ? [] : env ? [[env, a]] : sp ? split(a) : [] });
 const due = () => S.rec.filter(r => r.next <= today()).sort((a, b) => a.next.localeCompare(b.next));
 const postSpend = (r, d) => S.tx.push({ id: rid(), date: d, acct: r.acct, kind: 'spend', env: r.env || null, amt: -r.amt, note: r.name });
 const doPost = r => r.kind == 'inc' ? addInc(r.amt, r.next, r.acct, r.name, true) : r.kind == 'xfer' ? xfer2(r.from, r.to, r.amt, r.next, r.name, r.xenv) : postSpend(r, r.next);
@@ -157,7 +157,7 @@ const txV = () => {
   sel = sel == 'all' || acc(sel) || S.goals.find(g => g.id == sel) ? sel : S.def;
   const bm = runBal(), ix = Object.fromEntries(S.tx.map((t, i) => [t.id, i]));
   const ttl = t => t.note || (t.kind == 'inc' ? 'Deposit' : envName(t.env));
-  const envc = t => t.kind == 'spend' ? envName(t.env) : t.kind == 'inc' ? ((t.alloc || []).length ? 'Split' : 'Unassigned') : (t.env ? envName(t.env) : 'Transfer');
+  const envc = t => t.kind == 'spend' ? envName(t.env) : t.kind == 'inc' ? (t.env ? envName(t.env) : (t.alloc || []).length ? 'Split' : 'Unassigned') : (t.env ? envName(t.env) : 'Transfer');
   const K = { date: t => t.date + String(ix[t.id]).padStart(7, '0'), desc: t => ttl(t).toLowerCase(), env: t => envc(t).toLowerCase(), amt: t => t.amt, bal: t => bm[t.id] };
   const rows = S.tx.filter(t => t.kind != 'move' && (sel == 'all' || t.acct == sel || t.goal == sel)).sort((a, b) => { const x = K[txSort.k](a), y = K[txSort.k](b); return (x < y ? -1 : x > y ? 1 : 0) * txSort.d; });
   const on = k => S.cols?.[k] !== false, ORDC = ['date', 'desc', 'env', 'amt', 'bal'], vis = ORDC.filter(on), W = { date: '48px', desc: 'minmax(0,1fr)', env: '84px', amt: '78px', bal: '84px' };
@@ -205,7 +205,7 @@ const HELP = [
   ['What is To assign?', 'It is money in your budgeted accounts that is not in an envelope yet. Tap the i next to it to see the math. You do not have to budget everything: in Accounts, turn off Include in budget for an account, or keep some of its money aside.'],
   ['How the split works', 'Fixed amounts fill first, top to bottom. Whatever is left is divided by the percentages. Example: a $400 check with Rent fixed at $150, Groceries 50% and Fun 50% gives Rent $150, Groceries $125, Fun $125. If a check is too small for every fixed amount, the top ones fill first.'],
   ['Scheduled', 'Schedule anything that repeats: bills, paychecks, or transfers into your goals. For weekly items you pick the day of the week. Choose Post automatically and it adds itself on the date. Paychecks vary, so leave them on Ask me first and enter the amount when it comes due.'],
-  ['Spending', 'Add a debit and pick its envelope. An envelope that goes orange is overspent, so move money into it from another envelope or from To assign.'],
+  ['Spending', 'Add a debit and pick its envelope. A refund or a returned gift is a Deposit: choose An envelope to put the money back where it came from. An envelope that goes orange is overspent, so move money into it from another envelope or from To assign.'],
   ['Transfers', 'Tap +, then choose Transfer to move money between accounts and goals. To shift money between envelopes, tap an envelope and choose Move money.'],
   ['Goals', 'A goal works like a savings account that never resets. Create one on the Goals page, then tap Edit to add money, take money out, or schedule a repeating deposit. A goal amount is optional.'],
   ['Customize', 'Tap the pencil on Budget to drag categories and envelopes into any order, even between categories. Tap Edit on a category, or tap any envelope, to rename, recolor, move money or delete it. Deleting returns its money to To assign. Colors and dark mode live in Settings.'],
@@ -304,6 +304,7 @@ const acts = {
   noop: () => {},
   sgPick: d => { const x = sgList[+d.i], f = $('#mf'); if (!x || !f) return; f.note.value = x.note;
     if (f.k.value == 'spend' && x.env && [...f.env.options].some(o => o.value == x.env)) f.env.value = x.env;
+    if (f.k.value == 'inc' && x.env && f.denv && [...f.denv.options].some(o => o.value == x.env)) { f.denv.value = x.env; const r = f.querySelector('input[name=dst][value=env]'); if (r) { r.checked = true; r.closest('.seg')?.style.setProperty('--k', 1); } }
     if (x.acct && [...f.acct.options].some(o => o.value == x.acct)) f.acct.value = x.acct;
     if (!f.amt.value && x.amt[1] >= 2) f.amt.value = (+x.amt[0]).toFixed(2);
     $('#sg').innerHTML = ''; sgList = []; modal.live?.(f); },
@@ -382,19 +383,25 @@ const acts = {
     { n: 'from', l: 'From', t: 'select', o: h, v: fr, c: 'k_xfer' }, { n: 'to', l: 'To', t: 'select', o: h, v: o.to || (h.find(x => x[0] != fr) || h[0])[0], c: 'k_xfer' },
     { n: 'xenv', l: 'Take from envelope (optional)', t: 'select', o: [['', 'None'], ...envO().slice(1)], c: 'k_xfer' },
     { n: 'date', l: 'Date', t: 'date', v: o.date || today() },
-    { n: 'sp', l: 'Split with my plan', t: 'seg', o: [['y', 'Yes'], ['n', 'No']], v: has ? 'y' : 'n', c: 'k_inc' }, { t: 'html', h: '<div id="pv" class="k_inc"></div>' }],
+    { n: 'dst', l: 'Put it in', t: 'seg', o: [['plan', 'My plan'], ['env', 'An envelope'], ['none', 'To assign']], v: o.dst || (has ? 'plan' : 'none'), c: 'k_inc' },
+    { n: 'denv', l: 'Envelope', t: 'select', o: envO().slice(1), c: 'k_inc d_env' }, { t: 'html', h: '<div id="pv" class="k_inc"></div>' }],
     v => { const a = r2(Math.abs(+v.amt));
-      if (v.k == 'inc') addInc(a, v.date, v.acct, v.note || 'Deposit', v.sp == 'y');
+      if (v.k == 'inc') addInc(a, v.date, v.acct, v.note || 'Deposit', v.dst == 'plan', v.dst == 'env' ? v.denv : null);
       else if (v.k == 'xfer') { if (v.from == v.to) alert('Pick two different places.'); else xfer2(v.from, v.to, a, v.date, v.note, v.xenv); }
       else S.tx.push({ id: rid(), date: v.date, acct: v.acct, kind: 'spend', env: v.env || null, amt: -a, note: v.note });
       o.after?.(); }, null,
     f => { const k = f.k.value, a = +f.amt.value || 0;
       f.querySelectorAll('[class*=k_]').forEach(x => x.hidden = !x.classList.contains('k_' + k));
-      $('#pv').innerHTML = k == 'inc' && a > 0 ? pvH(a, f.sp.value == 'y') : ''; }); },
-  editTx: d => { const t = S.tx.find(t => t.id == d.i), sp = t.kind == 'spend'; form(sp ? 'Edit expense' : 'Edit paycheck', [
-    ...(sp ? [{ n: 'amt', l: 'Amount', t: 'amount', v: Math.abs(t.amt) }, { n: 'env', l: 'Envelope', t: 'select', o: envO(), v: t.env || '' }] : []),
+      f.querySelectorAll('.d_env').forEach(x => x.hidden = !(k == 'inc' && f.dst.value == 'env'));
+      $('#pv').innerHTML = k == 'inc' && a > 0 && f.dst.value == 'plan' ? pvH(a, true) : ''; }); },
+  editTx: d => { const t = S.tx.find(t => t.id == d.i), sp = t.kind == 'spend', one = !sp && (t.env || !(t.alloc || []).length);
+    form(sp ? 'Edit debit' : 'Edit deposit', [
+    ...(sp || one ? [{ n: 'amt', l: 'Amount', t: 'amount', v: Math.abs(t.amt) }] : []),
+    ...(sp ? [{ n: 'env', l: 'Envelope', t: 'select', o: envO(), v: t.env || '' }] : one ? [{ n: 'env', l: 'Envelope', t: 'select', o: [['', 'To assign'], ...envO().slice(1)], v: t.env || '' }] : []),
     { n: 'acct', l: 'Account', t: 'select', o: accO(), v: t.acct }, { n: 'date', l: 'Date', t: 'date', v: t.date }, { n: 'note', l: 'Note', opt: 1, v: t.note }],
-    v => { Object.assign(t, { date: v.date, acct: v.acct, note: v.note }); if (sp) { t.amt = -Math.abs(+v.amt); t.env = v.env || null; } },
+    v => { Object.assign(t, { date: v.date, acct: v.acct, note: v.note });
+      if (sp) { t.amt = -Math.abs(+v.amt); t.env = v.env || null; }
+      else if (one) { t.amt = Math.abs(+v.amt); t.env = v.env || null; t.alloc = v.env && acc(v.acct)?.bud !== false ? [[v.env, t.amt]] : []; } },
     () => S.tx = S.tx.filter(x => x != t)); },
   delTx: d => { if (!confirm('Delete this transaction?')) return; const t = S.tx.find(t => t.id == d.i);
     S.tx = S.tx.filter(x => x.id != t.id && !(t.tid && x.tid == t.tid)); save(); render(); },
@@ -424,7 +431,7 @@ function showSg(f) {
   sgList = Object.entries(g).filter(([key]) => key.includes(q)).map(([key, a]) => { const L = a.map(x => x[0]);
     return { note: L[L.length - 1].note, n: L.length, pre: key.startsWith(q) ? 0 : 1, last: Math.max(...a.map(x => x[1])), env: mode_(L.map(t => t.env))[0], acct: mode_(L.map(t => t.acct))[0], amt: mode_(L.map(t => Math.abs(t.amt))) }; })
     .sort((a, b) => a.pre - b.pre || b.n - a.n || b.last - a.last).slice(0, 4);
-  box.innerHTML = sgList.map((x, i) => `<button type="button" data-a="sgPick" data-i="${i}"><b>${esc(x.note)}</b><small>${[k == 'spend' ? envName(x.env) : '', acc(x.acct)?.name, x.amt[1] >= 2 ? $$(+x.amt[0]) : ''].filter(Boolean).join(' · ')}</small></button>`).join('');
+  box.innerHTML = sgList.map((x, i) => `<button type="button" data-a="sgPick" data-i="${i}"><b>${esc(x.note)}</b><small>${[x.env ? envName(x.env) : '', acc(x.acct)?.name, x.amt[1] >= 2 ? $$(+x.amt[0]) : ''].filter(Boolean).join(' · ')}</small></button>`).join('');
 }
 document.addEventListener('input', e => { const t = e.target;
   if (t.type == 'radio') { const sg = t.closest('.seg'); if (sg) sg.style.setProperty('--k', [...sg.querySelectorAll('input')].indexOf(t)); }
