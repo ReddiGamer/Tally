@@ -208,7 +208,7 @@ h1{font-size:26px}
 .sg button{text-align:left;display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:10px 14px;border-radius:12px;background:var(--tint)}
 .sg b{font-weight:700}.sg small{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .tbl{padding:0!important;overflow:hidden}
-.trow{display:grid;grid-template-columns:44px minmax(0,1fr) 72px 70px 76px;align-items:center;gap:6px;padding:11px 12px;font-size:13px;cursor:pointer;font-variant-numeric:tabular-nums}
+.trow{display:grid;grid-template-columns:var(--cols,44px minmax(0,1fr) 72px 70px 76px);align-items:center;gap:6px;padding:11px 12px;font-size:13px;cursor:pointer;font-variant-numeric:tabular-nums}
 .trow.alt{background:color-mix(in srgb,var(--acc) 9%,var(--card))}
 .trow .d b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .trow .d small{display:block;color:var(--mut);font-size:11px}
@@ -231,4 +231,13 @@ h1{font-size:26px}
 .env.lift{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
 .src{display:none!important}
 @media(min-width:721px){.trow{grid-template-columns:70px minmax(0,1fr) 170px 110px 120px;padding:13px 18px;font-size:14px}}
+.ck{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid var(--line);font-weight:600;font-size:15px;color:var(--ink);cursor:pointer}
+.ck input{position:absolute;opacity:0;pointer-events:none}
+.ck i{width:24px;height:24px;border-radius:7px;border:2px solid var(--line);display:grid;place-items:center;flex:none;transition:background .2s cubic-bezier(.4,0,.2,1),border-color .2s}
+.ck i::after{content:'';width:6px;height:11px;border:solid var(--on);border-width:0 2.5px 2.5px 0;transform:rotate(45deg) scale(0);margin-top:-2px;transition:transform .2s cubic-bezier(.4,0,.2,1)}
+.ck input:checked+i{background:var(--acc);border-color:var(--acc)}
+.ck input:checked+i::after{transform:rotate(45deg) scale(1)}
+.ck input:focus-visible+i{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:720px){.tbl[data-hide~=date] .c-date,.tbl[data-hide~=desc] .c-desc,.tbl[data-hide~=env] .c-env,.tbl[data-hide~=amt] .c-amt,.tbl[data-hide~=bal] .c-bal{display:none}}
+@media(min-width:721px){.mob{display:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

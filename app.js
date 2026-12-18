@@ -40,7 +40,7 @@ const START = { Housing: [['Rent', 25], ['Utilities', 5], ['Internet', 2]], Food
   Savings: [['Emergency Fund', 12], ['Goals', 10]] };
 
 let user = 0, S, view = 'budget', sel, modal, step = 0, msg = '', mode = 'in', mail = '', anim = 0, mdir = 0, navPrev = -1, editMode = false, month = today().slice(0, 7);
-const blank = () => ({ done: false, def: null, accounts: [], cats: [], tx: [], rec: [], goals: [], sample: 500,
+const blank = () => ({ done: false, def: null, accounts: [], cats: [], tx: [], rec: [], goals: [], cols: {}, sample: 500,
   theme: 'light', themeSet: 1, accent: '#2457d6', bgs: 'tint' });
 
 /* ---------- storage ---------- */
@@ -61,7 +61,7 @@ async function load(u) {
     if (error) { msg = 'Could not load your budget: ' + error.message + ' (Did you run schema.sql in Supabase?)'; await sb.auth.signOut(); return; }
     S = data?.data || blank(); S.rec ||= []; S.sample ||= 500; S.accent ||= '#2457d6'; S.bgs ||= 'tint';
     if (!S.themeSet) { S.theme = 'light'; S.themeSet = 1; save(); }
-    S.goals ||= [];
+    S.goals ||= []; S.cols ||= {};
     for (const c of S.cats) for (const e of c.envs.filter(e => e.target > 0)) S.goals.push({ id: rid(), name: e.name, target: e.target, by: e.by || '', start: 0 });
     S.cats.forEach(c => c.envs = c.envs.filter(e => !(e.target > 0))); S.cats = S.cats.filter(c => c.name != 'Goals' || c.envs.length);
     runRec();
@@ -159,11 +159,14 @@ const txV = () => {
   const envc = t => t.kind == 'spend' ? envName(t.env) : t.kind == 'inc' ? ((t.alloc || []).length ? 'Split' : 'Unassigned') : 'Transfer';
   const K = { date: t => t.date + String(ix[t.id]).padStart(7, '0'), desc: t => ttl(t).toLowerCase(), env: t => envc(t).toLowerCase(), amt: t => t.amt, bal: t => bm[t.id] };
   const rows = S.tx.filter(t => t.kind != 'move' && (sel == 'all' || t.acct == sel || t.goal == sel)).sort((a, b) => { const x = K[txSort.k](a), y = K[txSort.k](b); return (x < y ? -1 : x > y ? 1 : 0) * txSort.d; });
-  const th = (k, l) => `<button data-a="sort" data-k="${k}">${l}${txSort.k == k ? (txSort.d < 0 ? ' ↓' : ' ↑') : ''}</button>`;
+  const on = k => S.cols?.[k] !== false, ORDC = ['date', 'desc', 'env', 'amt', 'bal'], vis = ORDC.filter(on), W = { date: '48px', desc: 'minmax(0,1fr)', env: '84px', amt: '78px', bal: '84px' };
+  if (!vis.includes('desc')) { if (vis.includes('env')) W.env = 'minmax(0,1fr)'; else vis.forEach(k => W[k] = 'minmax(0,1fr)'); }
+  const hide = ORDC.filter(k => !on(k)).join(' '), cols = vis.map(k => W[k]).join(' ');
+  const th = (k, l) => `<button class="c-${k}" data-a="sort" data-k="${k}">${l}${txSort.k == k ? (txSort.d < 0 ? ' ↓' : ' ↑') : ''}</button>`;
   return `${head('Transactions', '<button class="pr dko" data-a="addTx">Add transaction</button>')}
   <div class="chips"><button data-a="pick" data-i="all" class="${sel == 'all' ? 'on' : ''}">All</button>${[...S.accounts, ...S.goals].map(a => `<button data-a="pick" data-i="${a.id}" class="${a.id == sel ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>
-  <section class="card tbl"><div class="trow th">${th('date', 'Date')}${th('desc', 'Description')}${th('env', 'Envelope')}${th('amt', 'Amount')}${th('bal', 'Balance')}</div>
-  ${rows.length ? rows.map((t, i) => `<div class="trow${i % 2 ? ' alt' : ''}" data-a="${t.kind == 'xfer' ? 'delTx' : 'editTx'}" data-i="${t.id}"><span>${+t.date.slice(5, 7)}/${+t.date.slice(8)}</span><span class="d"><b>${esc(ttl(t))}</b>${sel == 'all' ? `<small>${esc(holder(t))}</small>` : ''}</span><span class="e">${esc(envc(t))}</span><span class="${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${$$(t.amt)}</span><span>${$$(bm[t.id])}</span></div>`).join('')
+  <section class="card tbl" data-hide="${hide}" style="--cols:${cols}"><div class="trow th">${th('date', 'Date')}${th('desc', 'Description')}${th('env', 'Envelope')}${th('amt', 'Amount')}${th('bal', 'Balance')}</div>
+  ${rows.length ? rows.map((t, i) => `<div class="trow${i % 2 ? ' alt' : ''}" data-a="${t.kind == 'xfer' ? 'delTx' : 'editTx'}" data-i="${t.id}"><span class="c-date">${+t.date.slice(5, 7)}/${+t.date.slice(8)}</span><span class="d c-desc"><b>${esc(ttl(t))}</b>${sel == 'all' ? `<small>${esc(holder(t))}</small>` : ''}</span><span class="e c-env">${esc(envc(t))}</span><span class="c-amt ${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${$$(t.amt)}</span><span class="c-bal">${$$(bm[t.id])}</span></div>`).join('')
   : '<div class="empty">Nothing here yet. Tap + to add your first transaction.</div>'}</section>`;
 };
 
@@ -213,6 +216,7 @@ const setV = () => `${head('Settings')}
   <div class="fs"><span>Mode</span><div class="seg b" data-id="theme" data-k="${S.theme == 'dark' ? 1 : 0}" style="--n:2;--k:${S.theme == 'dark' ? 1 : 0}"><button class="${S.theme == 'light' ? 'on' : ''}" data-a="setTheme" data-v="light">Light</button><button class="${S.theme == 'dark' ? 'on' : ''}" data-a="setTheme" data-v="dark">Dark</button></div></div>
   <div class="fs"><span>Accent color</span><div class="sws">${ACCENTS.map(([h, n]) => `<button class="sw ${S.accent == h ? 'on' : ''}" style="background:${h}" data-a="setAcc" data-v="${h}" aria-label="${n}"></button>`).join('')}<label class="sw cu" aria-label="Custom color"><input type="color" value="${S.accent}" data-acc></label></div></div>
   <div class="fs" style="margin-bottom:12px"><span>Background</span><div class="seg b" data-id="bg" data-k="${S.bgs == 'plain' ? 1 : 0}" style="--n:2;--k:${S.bgs == 'plain' ? 1 : 0}"><button class="${S.bgs == 'tint' ? 'on' : ''}" data-a="setBg" data-v="tint">Tinted</button><button class="${S.bgs == 'plain' ? 'on' : ''}" data-a="setBg" data-v="plain">Plain</button></div></div></section>
+  <section class="card mob"><div class="ch"><h2>Transaction columns</h2></div>${[['date', 'Date'], ['desc', 'Description'], ['env', 'Envelope'], ['amt', 'Amount'], ['bal', 'Balance']].map(([k, l]) => `<label class="ck"><input type="checkbox" data-col="${k}"${S.cols?.[k] !== false ? ' checked' : ''}><i></i><span>${l}</span></label>`).join('')}</section>
   <section class="card"><div class="row2 acct" data-a="nav" data-v="plan"><div class="l"><strong>Paycheck plan</strong></div><span class="mut">›</span></div>
   <div class="row2 acct" data-a="nav" data-v="help"><div class="l"><strong>Help and guide</strong></div><span class="mut">›</span></div>
   <div class="row2 acct" data-a="csv"><div class="l"><strong>Export transactions</strong></div><span class="mut">CSV</span></div>
@@ -425,7 +429,7 @@ document.addEventListener('input', e => { const t = e.target;
   if (modal?.live && t.form) modal.live(t.form); });
 document.addEventListener('input', e => { if (e.target.classList?.contains('mny')) e.target.value = fmtC(e.target.value); }, true);
 document.addEventListener('change', e => { const d = e.target.dataset, v = Math.max(0, +e.target.value || 0);
-  if (d.acc !== undefined) S.accent = e.target.value; else if (d.fx) findEnv(d.fx)[1].fixed = v; else if (d.pc) findEnv(d.pc)[1].pct = v; else if (d.sample !== undefined) S.sample = v; else return;
+  if (d.acc !== undefined) S.accent = e.target.value; else if (d.fx) findEnv(d.fx)[1].fixed = v; else if (d.pc) findEnv(d.pc)[1].pct = v; else if (d.sample !== undefined) S.sample = v; else if (d.col) { S.cols ||= {}; S.cols[d.col] = e.target.checked; if (!['date', 'desc', 'env', 'amt', 'bal'].some(k => S.cols[k] !== false)) S.cols[d.col] = true; } else return;
   save(); render(); });
 document.addEventListener('submit', async e => {
   e.preventDefault();
