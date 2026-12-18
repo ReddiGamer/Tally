@@ -28,13 +28,18 @@ const PAL = [['#2457d6', 'Blue'], ['#0f8a5f', 'Green'], ['#d9480f', 'Orange'], [
 const ACCENTS = [['#2457d6', 'Cobalt'], ['#0f8a5f', 'Forest'], ['#7c3aed', 'Violet'], ['#d6336c', 'Rose'], ['#e8590c', 'Tangerine'], ['#0b7285', 'Teal'], ['#1f2937', 'Graphite']];
 const COG = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>';
 const ORD = ['txs', 'goals', 'budget', 'rec', 'accts'];
+const PENCIL = '<path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>';
+const GRIP = k => `<span class="grip" data-a="noop" data-drag="${k}" aria-label="Drag to reorder">${ic('<path d="M5 7h14M5 12h14M5 17h14"/>')}</span>`;
+const mval = v => v === '' || v == null || !+v ? '' : (+v).toFixed(2);
+const fmtC = v => { const neg = /^-/.test(v), d = String(v).replace(/\D/g, '').replace(/^0+(?=\d)/, ''); if (!d) return neg ? '-' : ''; const p = d.padStart(3, '0'); return (neg ? '-' : '') + p.slice(0, -2) + '.' + p.slice(-2); };
+const segPrev = {};
 const cc = (c, i) => c.color || PAL[i % PAL.length][0];
 const mvIn = (a, x, d) => { const i = a.indexOf(x), j = i + d; if (j < 0 || j >= a.length) return; a.splice(i, 1); a.splice(j, 0, x); };
 const START = { Housing: [['Rent', 25], ['Utilities', 5], ['Internet', 2]], Food: [['Groceries', 15], ['Dining Out', 5]],
   Transportation: [['Gas', 8], ['Car Insurance', 5]], Lifestyle: [['Subscriptions', 3], ['Fun Money', 7], ['Clothing', 3]],
   Savings: [['Emergency Fund', 12], ['Goals', 10]] };
 
-let user = 0, S, view = 'budget', sel, modal, step = 0, msg = '', mode = 'in', mail = '', anim = 0, mdir = 0, navPrev = -1, month = today().slice(0, 7);
+let user = 0, S, view = 'budget', sel, modal, step = 0, msg = '', mode = 'in', mail = '', anim = 0, mdir = 0, navPrev = -1, editMode = false, month = today().slice(0, 7);
 const blank = () => ({ done: false, def: null, accounts: [], cats: [], tx: [], rec: [], goals: [], sample: 500,
   theme: 'light', themeSet: 1, accent: '#2457d6', bgs: 'tint' });
 
@@ -72,6 +77,7 @@ const findEnv = i => { for (const c of S.cats) { const e = c.envs.find(e => e.id
 const envName = i => findEnv(i)?.[1].name || 'Unassigned';
 const mvName = i => i ? envName(i) : 'To assign';
 const bal = a => a.start + sum(S.tx.filter(t => t.acct == a.id), t => t.amt);
+const budg = a => a.bud === false ? 0 : r2(bal(a) - (a.keep || 0));
 const gbal = g => r2(g.start + sum(S.tx.filter(t => t.goal == g.id), t => t.amt));
 const holdO = () => [...S.accounts.map(a => ['a:' + a.id, a.name]), ...S.goals.map(g => ['g:' + g.id, 'Goal: ' + g.name])];
 const hName = h => h?.[0] == 'a' ? acc(h.slice(2))?.name : S.goals.find(g => g.id == h?.slice(2))?.name;
@@ -83,9 +89,9 @@ const fl = (e, p) => { let f = 0, s = 0;
   for (const t of S.tx) { if (!p(t)) continue;
     if (t.kind == 'inc') f += sum((t.alloc || []).filter(a => a[0] == e.id), a => a[1]);
     else if (t.kind == 'move') f += (t.to == e.id ? t.m : 0) - (t.from == e.id ? t.m : 0);
-    else if (t.kind == 'spend' && t.env == e.id) s -= t.amt; }
+    else if (t.kind == 'spend' && t.env == e.id && acc(t.acct)?.bud !== false) s -= t.amt; }
   return [f, s]; };
-const toAssign = () => r2(sum(S.accounts, bal) - sum(envs(), e => { const [f, s] = fl(e, all); return f - s; }));
+const toAssign = () => r2(sum(S.accounts, budg) - sum(envs(), e => { const [f, s] = fl(e, all); return f - s; }));
 function split(a) {
   const m = new Map(), L = envs(); let left = a;
   for (const e of L) if (e.fixed > 0 && left > 0) { const x = r2(Math.min(left, e.fixed)); m.set(e.id, x); left = r2(left - x); }
@@ -93,7 +99,7 @@ function split(a) {
   if (tp > 0) for (const e of L) if (e.pct > 0) { const x = Math.floor(left * e.pct / Math.max(tp, 100) * 100) / 100; m.set(e.id, r2((m.get(e.id) || 0) + x)); }
   return [...m].filter(([, x]) => x > 0);
 }
-const addInc = (a, d, acct, note, sp) => S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, alloc: sp ? split(a) : [] });
+const addInc = (a, d, acct, note, sp) => S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, alloc: sp && acc(acct)?.bud !== false ? split(a) : [] });
 const due = () => S.rec.filter(r => r.next <= today()).sort((a, b) => a.next.localeCompare(b.next));
 const postSpend = (r, d) => S.tx.push({ id: rid(), date: d, acct: r.acct, kind: 'spend', env: r.env || null, amt: -r.amt, note: r.name });
 const doPost = r => r.kind == 'inc' ? addInc(r.amt, r.next, r.acct, r.name, true) : r.kind == 'xfer' ? xfer2(r.from, r.to, r.amt, r.next, r.name) : postSpend(r, r.next);
@@ -109,11 +115,12 @@ const selA = () => sel && sel != 'all' && acc(sel) ? sel : S.def;
 /* ---------- views ---------- */
 const fld = f => f.c ? `<div class="${f.c}">${fld0(f)}</div>` : fld0(f);
 const fld0 = f => f.t == 'html' ? f.h
-  : f.t == 'seg' ? `<div class="fs"><span>${f.l}</span><div class="seg">${f.o.map(([v, l]) => `<label><input type="radio" name="${f.n}" value="${v}"${v == f.v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div></div>`
-  : f.t == 'amount' ? `<label class="amt">${f.l}<div><i>$</i><input name="${f.n}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${esc(f.v)}" ${f.opt ? '' : 'required'}></div></label>`
+  : f.t == 'toggle' ? `<label class="tg"><span>${f.l}</span><input type="checkbox" name="${f.n}" value="y"${f.v ? ' checked' : ''}><i></i></label>`
+  : f.t == 'seg' ? `<div class="fs"><span>${f.l}</span><div class="seg" style="--n:${f.o.length};--k:${Math.max(0, f.o.findIndex(([v]) => v == f.v))}">${f.o.map(([v, l]) => `<label><input type="radio" name="${f.n}" value="${v}"${v == f.v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div></div>`
+  : f.t == 'amount' ? `<label class="amt">${f.l}<div><i>$</i><input class="mny" name="${f.n}" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(f.v)}" ${f.opt ? '' : 'required'}></div></label>`
   : `<label>${f.l}${f.t == 'select'
     ? `<select name="${f.n}">${f.o.map(([v, l]) => `<option value="${esc(v)}"${v == f.v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`
-    : `<input name="${f.n}" type="${f.t || 'text'}" value="${esc(f.v)}" ${f.t == 'number' ? 'step="0.01" inputmode="decimal"' : ''} ${f.opt ? '' : 'required'}>`}</label>`;
+    : `<input name="${f.n}" type="${f.t || 'text'}" value="${esc(f.v)}" ${f.t == 'number' ? 'step="0.01" inputmode="decimal"' : ''} ${f.opt ? '' : 'required'} ${f.at || ''}>`}</label>`;
 
 const head = (t, x = '') => `<header class="top"><h1>${t}</h1><div class="hx">${x}<button class="icb gear" data-a="nav" data-v="settings" aria-label="Settings">${ic(COG)}</button></div></header>`;
 const mnav = () => `<div class="mo"><button data-a="mo" data-n="-1" aria-label="Previous month">‹</button><span class="mlab${mdir ? mdir > 0 ? ' mnext' : ' mprev' : ''}">${new Date(month + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric' })}</span><button data-a="mo" data-n="1" aria-label="Next month">›</button></div>`;
@@ -126,31 +133,38 @@ const goalNeed = (e, av) => { if (!e.by || !(e.target > 0) || av >= e.target) re
 
 const budgetV = () => {
   const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && inMo(t)), t => t.amt), mc = mdir ? mdir > 0 ? ' mnext' : ' mprev' : '';
-  return `${head('Budget', mnav())}
-  <div class="hero"><span>To assign</span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button></div></div>
-  <div class="mc${mc}"><div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
+  return `${head('Budget', mnav() + (editMode ? '<button class="pr sm" data-a="toggleEdit">Done</button>' : `<button class="icb" data-a="toggleEdit" aria-label="Reorder">${ic(PENCIL)}</button>`))}
+  <div class="hero"><span>To assign <button class="inf" data-a="info" aria-label="How To assign works">i</button></span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button></div></div>
+  <div class="mc${mc}${editMode ? ' editing' : ''}"><div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
   ${dueV()}
-  ${S.cats.map((c, ci) => `<section class="card cat" style="--c:${cc(c, ci)}"><div class="ch"><h2>${esc(c.name)}</h2><button class="ed" data-a="editCat" data-i="${c.id}">Edit</button></div>
+  ${S.cats.map((c, ci) => `<section class="card cat" data-cid="${c.id}" style="--c:${cc(c, ci)}"><div class="ch">${editMode ? GRIP('cat') : ''}<h2>${esc(c.name)}</h2><button class="ed" data-a="editCat" data-i="${c.id}">Edit</button></div>
   ${c.envs.map(e => { const [f, s] = fl(e, inMo), [fa, sa] = fl(e, upTo), pool = fa - sa + s, av = r2(pool - s), p = pool > 0 ? Math.min(100, s / pool * 100) : s > 0 ? 100 : 0;
-    return `<div class="env" data-a="editEnv" data-i="${e.id}"><div class="en">${esc(e.name)}<div class="bar"><u class="${av < 0 ? 'over' : ''}" style="width:${p}%"></u></div></div>
+    return `<div class="env" data-eid="${e.id}" data-a="editEnv" data-i="${e.id}">${editMode ? GRIP('env') : ''}<div class="en">${esc(e.name)}<div class="bar"><u class="${av < 0 ? 'over' : ''}" style="width:${p}%"></u></div></div>
     <div class="ev"><b class="${av < 0 ? 'neg' : ''}">${$$(av)}</b>${s ? `<small>${$$(s)} spent</small>` : ''}</div></div>`; }).join('')}
   <button class="add" data-a="addEnv" data-i="${c.id}">+ Envelope</button></section>`).join('') || '<div class="empty">Add a category to start your budget.</div>'}
   <div class="acts dash"><button class="add big" data-a="addCat">+ Category</button></div>
   <button class="linkrow mbo" data-a="nav" data-v="plan"><span>Paycheck plan</span><i>›</i></button></div>`;
 };
 
+let txSort = { k: 'date', d: -1 };
+const runBal = () => { const m = {}, g = {};
+  S.tx.forEach((t, i) => { (g[t.acct || t.goal] ||= []).push([t, i]); });
+  for (const h in g) { let b = acc(h)?.start ?? S.goals.find(x => x.id == h)?.start ?? 0;
+    g[h].sort((a, c) => a[0].date.localeCompare(c[0].date) || a[1] - c[1]).forEach(([t]) => { b = r2(b + t.amt); m[t.id] = b; }); }
+  return m; };
 const txV = () => {
   sel = sel == 'all' || acc(sel) || S.goals.find(g => g.id == sel) ? sel : S.def;
-  const rows = S.tx.filter(t => t.kind != 'move' && (sel == 'all' || t.acct == sel || t.goal == sel)).sort((a, b) => b.date.localeCompare(a.date)); let last = '';
-  const title = t => t.kind == 'move' ? `${esc(mvName(t.from))} to ${esc(mvName(t.to))}` : esc(t.note || (t.kind == 'inc' ? 'Deposit' : envName(t.env)));
-  const sub = t => [t.kind == 'move' ? 'Envelope transfer' : t.kind == 'spend' ? esc(envName(t.env)) : t.kind == 'inc' ? ((t.alloc || []).length ? `Split into ${t.alloc.length} envelopes` : 'Waiting in To assign') : '', sel == 'all' ? esc(holder(t)) : ''].filter(Boolean).join(' · ');
+  const bm = runBal(), ix = Object.fromEntries(S.tx.map((t, i) => [t.id, i]));
+  const ttl = t => t.note || (t.kind == 'inc' ? 'Deposit' : envName(t.env));
+  const envc = t => t.kind == 'spend' ? envName(t.env) : t.kind == 'inc' ? ((t.alloc || []).length ? 'Split' : 'Unassigned') : 'Transfer';
+  const K = { date: t => t.date + String(ix[t.id]).padStart(7, '0'), desc: t => ttl(t).toLowerCase(), env: t => envc(t).toLowerCase(), amt: t => t.amt, bal: t => bm[t.id] };
+  const rows = S.tx.filter(t => t.kind != 'move' && (sel == 'all' || t.acct == sel || t.goal == sel)).sort((a, b) => { const x = K[txSort.k](a), y = K[txSort.k](b); return (x < y ? -1 : x > y ? 1 : 0) * txSort.d; });
+  const th = (k, l) => `<button data-a="sort" data-k="${k}">${l}${txSort.k == k ? (txSort.d < 0 ? ' ↓' : ' ↑') : ''}</button>`;
   return `${head('Transactions', '<button class="pr dko" data-a="addTx">Add transaction</button>')}
   <div class="chips"><button data-a="pick" data-i="all" class="${sel == 'all' ? 'on' : ''}">All</button>${[...S.accounts, ...S.goals].map(a => `<button data-a="pick" data-i="${a.id}" class="${a.id == sel ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>
-  <section class="card">${rows.length ? rows.map(t => { const h = t.date != last ? `<div class="dh">${dayLabel(t.date)}</div>` : ''; last = t.date;
-    const ed = t.kind == 'spend' || t.kind == 'inc';
-    return h + `<div class="row2"><div class="l" ${ed ? `data-a="editTx" data-i="${t.id}" style="cursor:pointer"` : ''}><strong>${title(t)}</strong><small>${sub(t)}</small></div>
-    <b class="${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${t.kind == 'move' ? $$(t.m) : $$(t.amt)}</b>${ed ? '' : `<button class="x" data-a="delTx" data-i="${t.id}" aria-label="Delete">✕</button>`}</div>`; }).join('')
-    : '<div class="empty">Nothing here yet. Tap + to add your first transaction.</div>'}</section>`;
+  <section class="card tbl"><div class="trow th">${th('date', 'Date')}${th('desc', 'Description')}${th('env', 'Envelope')}${th('amt', 'Amount')}${th('bal', 'Balance')}</div>
+  ${rows.length ? rows.map((t, i) => `<div class="trow${i % 2 ? ' alt' : ''}" data-a="${t.kind == 'xfer' ? 'delTx' : 'editTx'}" data-i="${t.id}"><span>${+t.date.slice(5, 7)}/${+t.date.slice(8)}</span><span class="d"><b>${esc(ttl(t))}</b>${sel == 'all' ? `<small>${esc(holder(t))}</small>` : ''}</span><span class="e">${esc(envc(t))}</span><span class="${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${$$(t.amt)}</span><span>${$$(bm[t.id])}</span></div>`).join('')
+  : '<div class="empty">Nothing here yet. Tap + to add your first transaction.</div>'}</section>`;
 };
 
 const planV = () => {
@@ -159,9 +173,9 @@ const planV = () => {
   <div class="mini"><div><span>Filled first</span><b>${$$(fx)}</b></div><div><span>Then split</span><b class="${pc > 100 ? 'neg' : ''}">${pc}%</b></div></div>
   ${S.cats.map(c => `<section class="card"><div class="ch"><h2>${esc(c.name)}</h2><span class="cols"><i>Fixed $</i><i>Rest %</i></span></div>
   ${c.envs.map(e => `<div class="env"><div class="en">${esc(e.name)}</div>
-  <input class="pl" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" value="${e.fixed || ''}" data-fx="${e.id}" aria-label="Fixed amount for ${esc(e.name)}">
+  <input class="pl mny" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(e.fixed)}" data-fx="${e.id}" aria-label="Fixed amount for ${esc(e.name)}">
   <input class="pl" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0" value="${e.pct || ''}" data-pc="${e.id}" aria-label="Percent for ${esc(e.name)}"></div>`).join('')}</section>`).join('') || '<div class="empty">Add envelopes on the Budget page first.</div>'}
-  <section class="card"><div class="ch"><h2>Try a paycheck</h2><input class="pl w" type="number" min="0" inputmode="decimal" value="${S.sample}" data-sample aria-label="Sample paycheck"></div>${pvH(S.sample, true)}</section>`;
+  <section class="card"><div class="ch"><h2>Try a paycheck</h2><input class="pl w mny" type="text" inputmode="numeric" value="${mval(S.sample)}" data-sample aria-label="Sample paycheck"></div>${pvH(S.sample, true)}</section>`;
 };
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -171,7 +185,7 @@ const recV = () => `${head('Scheduled', '<button class="pr sm" data-a="addRec">N
 
 const acctV = () => `${head('Accounts', '<button class="pr sm" data-a="addAcct">Add</button>')}
   <div class="hero"><span>Total across accounts</span><b>${$$(sum(S.accounts, bal))}</b></div>
-  <section class="card">${S.accounts.map(a => `<div class="row2 acct" data-a="editAcct" data-i="${a.id}"><div class="l"><strong>${esc(a.name)}${a.id == S.def ? '<span class="pill">Default</span>' : ''}</strong></div><b>${$$(bal(a))}</b></div>`).join('')}</section>`;
+  <section class="card">${S.accounts.map(a => `<div class="row2 acct" data-a="editAcct" data-i="${a.id}"><div class="l"><strong>${esc(a.name)}${a.id == S.def ? '<span class="pill">Default</span>' : ''}</strong><small>${a.bud === false ? 'Not in budget' : a.keep > 0 ? 'Budgeting ' + $$(budg(a)) : ''}</small></div><b>${$$(bal(a))}</b></div>`).join('')}</section>`;
 
 const goalV = () => `${head('Goals', '<button class="pr sm" data-a="addGoal">New goal</button>')}
   <div class="hero"><span>Saved in goals</span><b>${$$(sum(S.goals, gbal))}</b></div>
@@ -184,20 +198,21 @@ const HELP = [
   ['Set up once', '<ol><li>Add your accounts with today\'s balances. The first one is your default.</li><li>Create envelopes for what you spend on.</li><li>Open Plan and decide how each paycheck should split.</li></ol>'],
   ['Every paycheck', '<ol><li>Tap + and set the type to Deposit, or use Add paycheck on Budget.</li><li>Enter the amount. The preview shows where every dollar goes.</li><li>Save. It lands in Transactions and your envelopes fill automatically.</li></ol>'],
   ['First of the month', 'Open Budget. If To assign shows money, tap Assign money, then Fill from my plan, and save. That\'s the whole setup. Unspent envelope money rolls over on its own.'],
+  ['What is To assign?', 'It is money in your budgeted accounts that is not in an envelope yet. Tap the i next to it to see the math. You do not have to budget everything: in Accounts, turn off Include in budget for an account, or keep some of its money aside.'],
   ['How the split works', 'Fixed amounts fill first, top to bottom. Whatever is left is divided by the percentages. Example: a $400 check with Rent fixed at $150, Groceries 50% and Fun 50% gives Rent $150, Groceries $125, Fun $125. If a check is too small for every fixed amount, the top ones fill first.'],
   ['Scheduled', 'Schedule anything that repeats: bills, paychecks, or transfers into your goals. For weekly items you pick the day of the week. Choose Post automatically and it adds itself on the date. Paychecks vary, so leave them on Ask me first and enter the amount when it comes due.'],
   ['Spending', 'Add a debit and pick its envelope. An envelope that goes orange is overspent, so move money into it from another envelope or from To assign.'],
   ['Transfers', 'Tap +, then choose Transfer to move money between accounts and goals. To shift money between envelopes, tap an envelope and choose Move money.'],
   ['Goals', 'A goal works like a savings account that never resets. Create one on the Goals page, then tap Edit to add money, take money out, or schedule a repeating deposit. A goal amount is optional.'],
-  ['Customize', 'Tap Edit on a category, or tap any envelope, to rename, recolor, reorder, move or delete it. Deleting returns its money to To assign. Colors and dark mode live in Settings.'],
+  ['Customize', 'Tap the pencil on Budget to drag categories and envelopes into any order, even between categories. Tap Edit on a category, or tap any envelope, to rename, recolor, move money or delete it. Deleting returns its money to To assign. Colors and dark mode live in Settings.'],
   ['Use it like an app', 'On iPhone, open the site in Safari, tap Share, then Add to Home Screen.']];
 const helpV = () => `${head('Help', '<button class="gh sm" data-a="nav" data-v="settings">Back</button>')}${HELP.map(([q, a], i) => `<details class="card hp"${i == 0 ? ' open' : ''}><summary>${q}</summary><div>${a.startsWith('<') ? a : `<p>${a}</p>`}</div></details>`).join('')}`;
 
 const setV = () => `${head('Settings')}
   <section class="card"><div class="ch"><h2>Appearance</h2></div>
-  <div class="fs"><span>Mode</span><div class="seg b"><button class="${S.theme == 'light' ? 'on' : ''}" data-a="setTheme" data-v="light">Light</button><button class="${S.theme == 'dark' ? 'on' : ''}" data-a="setTheme" data-v="dark">Dark</button></div></div>
+  <div class="fs"><span>Mode</span><div class="seg b" data-id="theme" data-k="${S.theme == 'dark' ? 1 : 0}" style="--n:2;--k:${S.theme == 'dark' ? 1 : 0}"><button class="${S.theme == 'light' ? 'on' : ''}" data-a="setTheme" data-v="light">Light</button><button class="${S.theme == 'dark' ? 'on' : ''}" data-a="setTheme" data-v="dark">Dark</button></div></div>
   <div class="fs"><span>Accent color</span><div class="sws">${ACCENTS.map(([h, n]) => `<button class="sw ${S.accent == h ? 'on' : ''}" style="background:${h}" data-a="setAcc" data-v="${h}" aria-label="${n}"></button>`).join('')}<label class="sw cu" aria-label="Custom color"><input type="color" value="${S.accent}" data-acc></label></div></div>
-  <div class="fs" style="margin-bottom:12px"><span>Background</span><div class="seg b"><button class="${S.bgs == 'tint' ? 'on' : ''}" data-a="setBg" data-v="tint">Tinted</button><button class="${S.bgs == 'plain' ? 'on' : ''}" data-a="setBg" data-v="plain">Plain</button></div></div></section>
+  <div class="fs" style="margin-bottom:12px"><span>Background</span><div class="seg b" data-id="bg" data-k="${S.bgs == 'plain' ? 1 : 0}" style="--n:2;--k:${S.bgs == 'plain' ? 1 : 0}"><button class="${S.bgs == 'tint' ? 'on' : ''}" data-a="setBg" data-v="tint">Tinted</button><button class="${S.bgs == 'plain' ? 'on' : ''}" data-a="setBg" data-v="plain">Plain</button></div></div></section>
   <section class="card"><div class="row2 acct" data-a="nav" data-v="plan"><div class="l"><strong>Paycheck plan</strong></div><span class="mut">›</span></div>
   <div class="row2 acct" data-a="nav" data-v="help"><div class="l"><strong>Help and guide</strong></div><span class="mut">›</span></div>
   <div class="row2 acct" data-a="csv"><div class="l"><strong>Export transactions</strong></div><span class="mut">CSV</span></div>
@@ -254,7 +269,8 @@ function render() {
   ${modal ? `<div class="ov${modal.sheet ? ' sh' : ''}" data-a="ovc"><div class="bd"></div>${modal.menu
     ? `<div class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.menu.map(([f, l]) => `<button class="mi" data-a="go" data-f="${f}">${l}</button>`).join('')}</div>`
     : `<form id="mf" class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.fields.map(fld).join('')}
-    <div class="row">${modal.del ? '<button type="button" class="del" data-a="mdel">Delete</button>' : ''}<button type="button" class="gh" data-a="close">Cancel</button><button class="pr">Save</button></div></form>`}</div>` : ''}`;
+    <div class="row">${modal.info ? '<button type="button" class="pr" data-a="close">Got it</button>' : `${modal.del ? '<button type="button" class="del" data-a="mdel">Delete</button>' : ''}<button type="button" class="gh" data-a="close">Cancel</button><button class="pr">Save</button>`}</div></form>`}</div>` : ''}`;
+  document.querySelectorAll('.seg.b[data-id]').forEach(el => { const id = el.dataset.id, k = +el.dataset.k, f = segPrev[id] ?? k; el.style.setProperty('--k', f); segPrev[id] = k; if (f != k) requestAnimationFrame(() => requestAnimationFrame(() => el.style.setProperty('--k', k))); });
   navPrev = idx; if (idx >= 0 && idx != from) requestAnimationFrame(() => requestAnimationFrame(() => $('nav')?.style.setProperty('--i', idx)));
   anim = 0; mdir = 0;
   document.body.style.overflow = modal || !S.done ? 'hidden' : ''; fitOv();
@@ -271,22 +287,26 @@ const recForm = (r, fn, del) => { const h = holdO(), a0 = r.from || 'a:' + S.def
   { n: 'freq', l: 'Repeats', t: 'select', o: Object.entries(FQ), v: r.freq || 'm' },
   { n: 'wd', l: 'Day of the week', t: 'select', o: DAYS.map((x, i) => [i, x]), v: r.wd ?? dt(r.next || today()).getDay(), c: 'wk' },
   { n: 'next', l: 'Next date', t: 'date', v: r.next || today() },
-  { n: 'auto', l: 'Post automatically', t: 'select', o: [['y', 'Yes'], ['n', 'Ask me first']], v: r.auto ? 'y' : 'n' }], fn, del,
+  { n: 'auto', l: 'Post automatically', t: 'toggle', v: r.auto }], fn, del,
   f => { const k = f.kind.value; f.querySelectorAll('[class*=k_]').forEach(x => x.hidden = !x.classList.contains('k_' + k)); f.querySelectorAll('.wk').forEach(x => x.hidden = f.freq.value == 'm'); }); };
 const recOf = v => { const o = { kind: v.kind, name: v.name, amt: Math.abs(+v.amt), freq: v.freq, auto: v.auto == 'y', acct: v.acct, env: v.env || null, from: v.from, to: v.to, wd: null };
   if (v.freq == 'm') { o.next = v.next; o.dom = dt(v.next).getDate(); } else { o.wd = +v.wd; o.next = alignWd(v.next, o.wd); } return o; };
 const addRecFn = v => { if (v.kind == 'xfer' && v.from == v.to) return alert('Pick two different places.'); S.rec.push({ id: rid(), ...recOf(v) }); };
 
 const acts = {
-  nav: d => { view = d.v; anim = 1; render(); scrollTo(0, 0); },
+  noop: () => {},
+  sgPick: d => { const x = sgList[+d.i], f = $('#mf'); if (!x || !f) return; f.note.value = x.note;
+    if (f.k.value == 'spend' && x.env && [...f.env.options].some(o => o.value == x.env)) f.env.value = x.env;
+    if (x.acct && [...f.acct.options].some(o => o.value == x.acct)) f.acct.value = x.acct;
+    if (!f.amt.value && x.amt[1] >= 2) f.amt.value = (+x.amt[0]).toFixed(2);
+    $('#sg').innerHTML = ''; sgList = []; modal.live?.(f); },
+  toggleEdit: () => { editMode = !editMode; render(); },
+  sort: d => { txSort = txSort.k == d.k ? { k: d.k, d: -txSort.d } : { k: d.k, d: d.k == 'desc' || d.k == 'env' ? 1 : -1 }; render(); },
+  nav: d => { editMode = false; view = d.v; anim = 1; render(); scrollTo(0, 0); },
   setTheme: d => { S.theme = d.v; S.themeSet = 1; save(); render(); },
   setAcc: d => { S.accent = d.v; save(); render(); },
   setBg: d => { S.bgs = d.v; save(); render(); },
   clearEnv: () => { if (confirm('Remove every category and envelope? Their money returns to To assign.')) { S.cats = []; save(); render(); } },
-  catUp: d => { mvIn(S.cats, S.cats.find(c => c.id == d.i), -1); modal = null; save(); render(); },
-  catDown: d => { mvIn(S.cats, S.cats.find(c => c.id == d.i), 1); modal = null; save(); render(); },
-  envUp: d => { const [c, e] = findEnv(d.i); mvIn(c.envs, e, -1); modal = null; save(); render(); },
-  envDown: d => { const [c, e] = findEnv(d.i); mvIn(c.envs, e, 1); modal = null; save(); render(); },
   out: () => sb.auth.signOut(),
   close: () => { modal = null; render(); },
   ovc: (d, e) => { const c = e.target.classList; if (c.contains('bd') || (c.contains('ov') && !c.contains('ob'))) acts.close(); },
@@ -303,21 +323,25 @@ const acts = {
     const rows = [['Date', 'Account', 'Type', 'Envelope', 'Amount', 'Note'], ...S.tx.map(t => [t.date, acc(t.acct)?.name, t.kind, t.kind == 'move' ? mvName(t.from) + ' > ' + mvName(t.to) : envName(t.env), t.kind == 'move' ? t.m : t.amt, t.note])];
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' })); a.download = 'tally-transactions.csv'; a.click(); },
 
-  addAcct: () => form('New account', [{ n: 'name', l: 'Name', v: S.accounts.length ? '' : 'E-Checking' }, { n: 'start', l: 'Current balance', t: 'amount', v: 0 }],
-    v => { const a = { id: rid(), name: v.name, start: +v.start }; S.accounts.push(a); S.def ||= a.id; }),
-  editAcct: d => { const a = acc(d.i); form('Edit account', [{ n: 'name', l: 'Name', v: a.name }, { n: 'start', l: 'Starting balance', t: 'number', v: a.start },
-    { n: 'def', l: 'Default account', t: 'select', o: [['y', 'Yes'], ['n', 'No']], v: a.id == S.def ? 'y' : 'n' }],
-    v => { a.name = v.name; a.start = +v.start; if (v.def == 'y') S.def = a.id; },
-    S.accounts.length > 1 && (() => { S.accounts = S.accounts.filter(x => x.id != a.id); S.tx = S.tx.filter(t => t.acct != a.id); if (S.def == a.id) S.def = S.accounts[0].id; })); },
+  addAcct: () => form('New account', [{ n: 'name', l: 'Name', v: S.accounts.length ? '' : 'E-Checking' }, { n: 'start', l: 'Current balance', t: 'amount', v: 0, opt: 1 },
+    { n: 'bud', l: 'Include in budget', t: 'toggle', v: 1 }, { n: 'keep', l: 'Keep aside (not budgeted)', t: 'amount', opt: 1, c: 'kp' }],
+    v => { const a = { id: rid(), name: v.name, start: +v.start || 0, bud: v.bud == 'y', keep: Math.abs(+v.keep) || 0 }; S.accounts.push(a); S.def ||= a.id; }, null,
+    f => f.querySelectorAll('.kp').forEach(x => x.hidden = !f.bud.checked)),
+  editAcct: d => { const a = acc(d.i); form('Edit account', [{ n: 'name', l: 'Name', v: a.name }, { n: 'start', l: 'Starting balance', t: 'amount', v: a.start, opt: 1 },
+    { n: 'bud', l: 'Include in budget', t: 'toggle', v: a.bud !== false }, { n: 'keep', l: 'Keep aside (not budgeted)', t: 'amount', opt: 1, v: a.keep || '', c: 'kp' },
+    { n: 'def', l: 'Default account', t: 'toggle', v: a.id == S.def }],
+    v => { a.name = v.name; a.start = +v.start || 0; a.bud = v.bud == 'y'; a.keep = Math.abs(+v.keep) || 0; if (v.def == 'y') S.def = a.id; },
+    S.accounts.length > 1 && (() => { S.accounts = S.accounts.filter(x => x.id != a.id); S.tx = S.tx.filter(t => t.acct != a.id); if (S.def == a.id) S.def = S.accounts[0].id; }),
+    f => f.querySelectorAll('.kp').forEach(x => x.hidden = !f.bud.checked)); },
   addCat: () => form('New category', [{ n: 'name', l: 'Name' }, { n: 'color', l: 'Color', t: 'select', o: PAL, v: PAL[S.cats.length % PAL.length][0] }], v => S.cats.push({ id: rid(), name: v.name, color: v.color, envs: [] })),
   editCat: d => { const c = S.cats.find(c => c.id == d.i); form('Edit category', [{ n: 'name', l: 'Name', v: c.name }, { n: 'color', l: 'Color', t: 'select', o: PAL, v: cc(c, S.cats.indexOf(c)) },
-    { t: 'html', h: `<div class="row mv"><button type="button" class="gh sm" data-a="catUp" data-i="${c.id}">Move up</button><button type="button" class="gh sm" data-a="catDown" data-i="${c.id}">Move down</button></div>` }],
+    ],
     v => { c.name = v.name; c.color = v.color; }, () => S.cats = S.cats.filter(x => x != c)); },
-  addGoal: () => form('New goal', [{ n: 'name', l: 'Name' }, { n: 'start', l: 'Starting balance', t: 'amount', v: 0, opt: 1 }, { n: 'target', l: 'Goal amount (optional)', t: 'number', opt: 1 }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1 }],
+  addGoal: () => form('New goal', [{ n: 'name', l: 'Name' }, { n: 'start', l: 'Starting balance', t: 'amount', v: 0, opt: 1 }, { n: 'target', l: 'Goal amount (optional)', t: 'amount', opt: 1 }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1 }],
     v => S.goals.push({ id: rid(), name: v.name, target: Math.abs(+v.target) || 0, start: +v.start || 0, by: v.by || '' })),
   editGoal: d => { const g = S.goals.find(g => g.id == d.i); form('Edit goal', [{ n: 'name', l: 'Name', v: g.name },
     { t: 'html', h: `<div class="gact"><button type="button" class="gh" data-a="goalIn" data-i="${g.id}">Add money</button><button type="button" class="gh" data-a="goalOut" data-i="${g.id}">Take out</button><button type="button" class="gh" data-a="goalRec" data-i="${g.id}">Schedule deposit</button></div>` },
-    { n: 'target', l: 'Goal amount (optional)', t: 'number', opt: 1, v: g.target || '' }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1, v: g.by || '' }],
+    { n: 'target', l: 'Goal amount (optional)', t: 'amount', opt: 1, v: g.target || '' }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1, v: g.by || '' }],
     v => { g.name = v.name; g.target = Math.abs(+v.target) || 0; g.by = v.by || ''; },
     () => { const ts = S.tx.filter(t => t.goal == g.id).map(t => t.tid); S.tx = S.tx.filter(t => t.goal != g.id && !ts.includes(t.tid)); S.goals = S.goals.filter(x => x != g);
       S.rec = S.rec.filter(r => r.from != 'g:' + g.id && r.to != 'g:' + g.id); }); },
@@ -326,22 +350,27 @@ const acts = {
   goalRec: d => recForm({ kind: 'xfer', to: 'g:' + d.i, name: S.goals.find(g => g.id == d.i).name + ' deposit' }, addRecFn),
   addEnv: d => { const c = S.cats.find(c => c.id == d.i); form('New envelope', [{ n: 'name', l: 'Name' }], v => c.envs.push({ id: rid(), name: v.name, fixed: 0, pct: 0 })); },
   editEnv: d => { const [c, e] = findEnv(d.i); form('Edit envelope', [{ n: 'name', l: 'Name', v: e.name }, { n: 'cat', l: 'Category', t: 'select', o: S.cats.map(x => [x.id, x.name]), v: c.id },
-    { t: 'html', h: `<div class="row mv"><button type="button" class="gh sm" data-a="envUp" data-i="${e.id}">Move up</button><button type="button" class="gh sm" data-a="envDown" data-i="${e.id}">Move down</button></div><button type="button" class="gh" data-a="moveEnv" data-i="${e.id}">Move money to another envelope</button>` }],
+    { t: 'html', h: `<button type="button" class="gh" data-a="moveEnv" data-i="${e.id}">Move money to another envelope</button>` }],
     v => { e.name = v.name; if (v.cat != c.id) { c.envs = c.envs.filter(x => x != e); S.cats.find(x => x.id == v.cat).envs.push(e); } },
     () => c.envs = c.envs.filter(x => x != e)); },
 
   pay: (o = {}) => acts.addTx({ ...o, note: o.note || 'Paycheck', k: 'inc' }),
   xfer: () => acts.addTx({ k: 'xfer' }),
+  info: () => { const env = r2(sum(envs(), e => { const [f, x] = fl(e, all); return f - x; }));
+    modal = { title: 'How To assign works', sheet: 1, info: 1, fn: () => {}, fields: [{ t: 'html', h: `<p>To assign is money in your budgeted accounts that isn't in an envelope yet.</p>
+    <div class="pv">${S.accounts.map(a => `<div><span>${esc(a.name)}${a.bud === false ? ' (not in budget)' : a.keep > 0 ? ' (keeping ' + $$(a.keep) + ' aside)' : ''}</span><b>${$$(budg(a))}</b></div>`).join('')}<div><span>In envelopes</span><b>-${$$(env)}</b></div><div class="t"><span>To assign</span><b>${$$(toAssign())}</b></div></div>
+    <p>You don't have to budget everything. In Accounts, turn off Include in budget, or keep some money aside, and it won't count here.</p>` }] }; render(); },
   moveEnv: d => { const eo = [['', 'To assign'], ...envO().slice(1)]; form('Move money', [{ n: 'amt', l: 'Amount', t: 'amount' }, { n: 'ef', l: 'From', t: 'select', o: eo, v: d.i },
     { n: 'et', l: 'To', t: 'select', o: eo, v: envs().find(x => x.id != d.i)?.id || '' }, { n: 'date', l: 'Date', t: 'date', v: today() }],
     v => { if (v.ef != v.et) S.tx.push({ id: rid(), date: v.date, acct: S.def, kind: 'move', from: v.ef, to: v.et, m: r2(Math.abs(+v.amt)), amt: 0 }); }); },
   addTx: (o = {}) => { const has = envs().some(e => e.fixed > 0 || e.pct > 0), h = holdO(), fr = o.from || 'a:' + S.def, eo = [['', 'To assign'], ...envO().slice(1)]; form('Add transaction', [
     { n: 'k', l: 'Type', t: 'seg', o: [['spend', 'Debit'], ['inc', 'Deposit'], ['xfer', 'Transfer']], v: o.k || 'spend' },
+    { n: 'note', l: 'Description', opt: 1, v: o.note, at: 'autocomplete="off" autocapitalize="words"' }, { t: 'html', h: '<div id="sg" class="sg k_spend k_inc"></div>' },
     { n: 'amt', l: 'Amount', t: 'amount', v: o.amt },
     { n: 'env', l: 'Envelope', t: 'select', o: envO(), c: 'k_spend' },
     { n: 'acct', l: 'Account', t: 'select', o: accO(), v: o.acct || selA(), c: 'k_spend k_inc' },
     { n: 'from', l: 'From', t: 'select', o: h, v: fr, c: 'k_xfer' }, { n: 'to', l: 'To', t: 'select', o: h, v: o.to || (h.find(x => x[0] != fr) || h[0])[0], c: 'k_xfer' },
-    { n: 'date', l: 'Date', t: 'date', v: o.date || today() }, { n: 'note', l: 'Note', opt: 1, v: o.note },
+    { n: 'date', l: 'Date', t: 'date', v: o.date || today() },
     { n: 'sp', l: 'Split with my plan', t: 'seg', o: [['y', 'Yes'], ['n', 'No']], v: has ? 'y' : 'n', c: 'k_inc' }, { t: 'html', h: '<div id="pv" class="k_inc"></div>' }],
     v => { const a = r2(Math.abs(+v.amt));
       if (v.k == 'inc') addInc(a, v.date, v.acct, v.note || 'Deposit', v.sp == 'y');
@@ -360,11 +389,11 @@ const acts = {
     S.tx = S.tx.filter(x => x.id != t.id && !(t.tid && x.tid == t.tid)); save(); render(); },
   assign: () => form('Assign money', [
     { t: 'html', h: '<div class="pv t2" id="rem"></div><button type="button" class="gh" data-a="fill">Fill from my plan</button>' },
-    ...S.cats.flatMap(c => [{ t: 'html', h: `<h4>${esc(c.name)}</h4>` }, ...c.envs.map(e => ({ t: 'html', h: `<label class="ar"><span>${esc(e.name)}</span><input name="a_${e.id}" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></label>` }))])],
+    ...S.cats.flatMap(c => [{ t: 'html', h: `<h4>${esc(c.name)}</h4>` }, ...c.envs.map(e => ({ t: 'html', h: `<label class="ar"><span>${esc(e.name)}</span><input class="mny" name="a_${e.id}" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00"></label>` }))])],
     v => { for (const [k, x] of Object.entries(v)) if (k.startsWith('a_') && +x > 0) S.tx.push({ id: rid(), date: today(), acct: S.def, kind: 'move', from: '', to: k.slice(2), m: r2(+x), amt: 0 }); }, null,
     f => { const left = r2(toAssign() - sum([...f.querySelectorAll('[name^=a_]')], i => +i.value || 0)); $('#rem').innerHTML = `<span>Left to assign</span><b class="${left < 0 ? 'neg' : ''}">${$$(left)}</b>`; }),
   fill: () => { const m = Object.fromEntries(split(Math.max(0, toAssign())));
-    document.querySelectorAll('#mf [name^=a_]').forEach(i => i.value = m[i.name.slice(2)] || ''); modal.live($('#mf')); },
+    document.querySelectorAll('#mf [name^=a_]').forEach(i => i.value = m[i.name.slice(2)] ? m[i.name.slice(2)].toFixed(2) : ''); modal.live($('#mf')); },
 
   addRec: () => recForm({}, addRecFn),
   editRec: d => { const r = S.rec.find(r => r.id == d.i); recForm(r, v => Object.assign(r, recOf(v)), () => S.rec = S.rec.filter(x => x != r)); },
@@ -375,7 +404,22 @@ const acts = {
 };
 
 document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t) acts[t.dataset.a]?.(t.dataset, e); });
-document.addEventListener('input', e => { if (modal?.live && e.target.form) modal.live(e.target.form); });
+let sgList = [];
+const mode_ = a => { const m = {}; a.forEach(x => { if (x != null && x !== '') m[x] = (m[x] || 0) + 1; }); const e = Object.entries(m).sort((a, b) => b[1] - a[1])[0]; return e || ['', 0]; };
+function showSg(f) {
+  const q = f.note.value.trim().toLowerCase(), k = f.k.value, box = $('#sg'); if (!box) return;
+  if (!q || k == 'xfer') { box.innerHTML = ''; sgList = []; return; }
+  const g = {}; S.tx.forEach((t, i) => { if (t.kind == k && t.note) (g[t.note.toLowerCase()] ||= []).push([t, i]); });
+  sgList = Object.entries(g).filter(([key]) => key.includes(q)).map(([key, a]) => { const L = a.map(x => x[0]);
+    return { note: L[L.length - 1].note, n: L.length, pre: key.startsWith(q) ? 0 : 1, last: Math.max(...a.map(x => x[1])), env: mode_(L.map(t => t.env))[0], acct: mode_(L.map(t => t.acct))[0], amt: mode_(L.map(t => Math.abs(t.amt))) }; })
+    .sort((a, b) => a.pre - b.pre || b.n - a.n || b.last - a.last).slice(0, 4);
+  box.innerHTML = sgList.map((x, i) => `<button type="button" data-a="sgPick" data-i="${i}"><b>${esc(x.note)}</b><small>${[k == 'spend' ? envName(x.env) : '', acc(x.acct)?.name, x.amt[1] >= 2 ? $$(+x.amt[0]) : ''].filter(Boolean).join(' · ')}</small></button>`).join('');
+}
+document.addEventListener('input', e => { const t = e.target;
+  if (t.type == 'radio') { const sg = t.closest('.seg'); if (sg) sg.style.setProperty('--k', [...sg.querySelectorAll('input')].indexOf(t)); }
+  if (t.name == 'note' && t.form && $('#sg')) showSg(t.form);
+  if (modal?.live && t.form) modal.live(t.form); });
+document.addEventListener('input', e => { if (e.target.classList?.contains('mny')) e.target.value = fmtC(e.target.value); }, true);
 document.addEventListener('change', e => { const d = e.target.dataset, v = Math.max(0, +e.target.value || 0);
   if (d.acc !== undefined) S.accent = e.target.value; else if (d.fx) findEnv(d.fx)[1].fixed = v; else if (d.pc) findEnv(d.pc)[1].pct = v; else if (d.sample !== undefined) S.sample = v; else return;
   save(); render(); });
@@ -420,4 +464,70 @@ const endDrag = () => {
   else { md.style.transform = ''; if (bd) bd.style.opacity = ''; }
 };
 document.addEventListener('touchend', endDrag); document.addEventListener('touchcancel', endDrag);
+
+/* ---------- drag to reorder (edit mode) ---------- */
+let dg = null;
+const cardsAll = () => [...document.querySelectorAll('.cat[data-cid]:not(.src)')];
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+function flip(mutate) {
+  const cards = cardsAll(), rowsOf = c => [...c.querySelectorAll('.env:not(.src),.add')];
+  const A = new Map(cards.map(c => [c, { t: c.getBoundingClientRect().top, h: c.offsetHeight, rows: new Map(rowsOf(c).map(r => [r, r.getBoundingClientRect().top])) }]));
+  mutate();
+  cards.forEach(c => { clearTimeout(c._t); [c, ...rowsOf(c)].forEach(x => { x.style.transition = 'none'; x.style.transform = ''; }); c.style.height = ''; c.style.overflow = ''; });
+  const moves = cards.map(c => { const f = A.get(c), t1 = c.getBoundingClientRect().top, h1 = c.offsetHeight, rs = [];
+    if (f.t != t1) c.style.transform = `translate3d(0,${f.t - t1}px,0)`;
+    if (f.h != h1) { c.style.height = f.h + 'px'; c.style.overflow = 'hidden'; }
+    rowsOf(c).forEach(r => { if (!f.rows.has(r)) return; const d = (f.rows.get(r) - f.t) - (r.getBoundingClientRect().top - t1); if (d) { r.style.transform = `translate3d(0,${d}px,0)`; rs.push(r); } });
+    return [c, rs, h1]; });
+  void document.body.offsetHeight;
+  moves.forEach(([c, rs, h1]) => { c.style.transition = `transform .25s ${EASE}, height .25s ${EASE}`; c.style.transform = ''; if (c.style.height) c.style.height = h1 + 'px';
+    rs.forEach(r => { r.style.transition = `transform .25s ${EASE}`; r.style.transform = ''; });
+    c._t = setTimeout(() => { c.style.transition = c.style.height = c.style.overflow = ''; rs.forEach(r => r.style.transition = ''); }, 280); });
+}
+function dgPlace() {
+  const { ph, y, isCat } = dg; let parent, ref;
+  const cs = cardsAll(); if (!cs.length) return;
+  if (isCat) {
+    ref = cs.find(c => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
+    parent = cs[0].parentNode;
+    if (!ref) ref = cs[cs.length - 1].nextSibling;
+  } else {
+    const tgt = cs.find(c => { const r = c.getBoundingClientRect(); return y >= r.top && y <= r.bottom; })
+      || cs.reduce((b, c) => { const r = c.getBoundingClientRect(), d = Math.abs(y - (r.top + r.height / 2)); return !b || d < b.d ? { c, d } : b; }, null)?.c;
+    if (!tgt) return; parent = tgt;
+    ref = [...tgt.querySelectorAll('.env:not(.src)')].find(r => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2; }) || tgt.querySelector('.add');
+  }
+  if (ref === ph || (ph.parentNode === parent && ph.nextSibling === ref)) return;
+  flip(() => parent.insertBefore(ph, ref));
+}
+function dgFrame() {
+  if (!dg) return; dg.raf = 0;
+  dg.fl.style.transform = `translate3d(0,${dg.y - dg.dy - dg.top}px,0) scale(1.02)`;
+  dg.sc = dg.y < 100 ? -1 : dg.y > innerHeight - 160 ? 1 : 0;
+  dgPlace(); if (dg.sc && !dg.sraf) dg.sraf = requestAnimationFrame(dgScroll);
+}
+function dgScroll() { if (!dg) return; dg.sraf = 0; if (!dg.sc) return; scrollBy(0, dg.sc * 14); dgPlace(); dg.sraf = requestAnimationFrame(dgScroll); }
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.grip'); if (!g || !editMode || dg) return;
+  e.preventDefault();
+  const isCat = g.dataset.drag == 'cat', el = g.closest(isCat ? '.cat' : '.env'), r = el.getBoundingClientRect();
+  const ph = document.createElement('div'); ph.className = 'ph' + (isCat ? ' phc' : ''); ph.style.height = r.height + 'px';
+  const fl = el.cloneNode(true); ['data-cid', 'data-eid', 'data-a'].forEach(a => fl.removeAttribute(a)); fl.classList.add('lift');
+  fl.style.setProperty('--c', getComputedStyle(el.closest('.cat')).getPropertyValue('--c'));
+  Object.assign(fl.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px' });
+  document.body.appendChild(fl); el.before(ph); el.classList.add('src');
+  dg = { isCat, el, ph, fl, id: isCat ? el.dataset.cid : el.dataset.eid, dy: e.clientY - r.top, top: r.top, y: e.clientY, pid: e.pointerId, raf: 0, sraf: 0, sc: 0 };
+  dgFrame();
+});
+document.addEventListener('pointermove', e => { if (dg && e.pointerId == dg.pid) { dg.y = e.clientY; if (!dg.raf) dg.raf = requestAnimationFrame(dgFrame); } });
+const dgEnd = ev => {
+  if (!dg || ev.pointerId != dg.pid) return; const d = dg; dg = null; cancelAnimationFrame(d.raf); cancelAnimationFrame(d.sraf);
+  const r = d.ph.getBoundingClientRect();
+  d.fl.style.transition = `transform .26s ${EASE}, box-shadow .26s`; d.fl.style.transform = `translate3d(0,${r.top - d.top}px,0) scale(1)`; d.fl.style.boxShadow = '0 1px 2px #0b162312';
+  if (d.isCat) { const ids = [...document.querySelectorAll('.cat[data-cid]:not(.src), .phc')].map(x => x == d.ph ? d.id : x.dataset.cid); S.cats = ids.map(i => S.cats.find(c => c.id == i)); }
+  else { const tgt = d.ph.closest('.cat'), [c, e0] = findEnv(d.id), t = S.cats.find(x => x.id == tgt.dataset.cid), i = [...tgt.querySelectorAll('.env:not(.src), .ph')].indexOf(d.ph);
+    c.envs = c.envs.filter(x => x != e0); t.envs.splice(i, 0, e0); }
+  save(); setTimeout(render, 270);
+};
+document.addEventListener('pointerup', dgEnd); document.addEventListener('pointercancel', dgEnd);
 render();
