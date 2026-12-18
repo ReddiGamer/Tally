@@ -257,6 +257,7 @@ function render() {
     <div class="row">${modal.del ? '<button type="button" class="del" data-a="mdel">Delete</button>' : ''}<button type="button" class="gh" data-a="close">Cancel</button><button class="pr">Save</button></div></form>`}</div>` : ''}`;
   navPrev = idx; if (idx >= 0 && idx != from) requestAnimationFrame(() => requestAnimationFrame(() => $('nav')?.style.setProperty('--i', idx)));
   anim = 0; mdir = 0;
+  document.body.style.overflow = modal || !S.done ? 'hidden' : ''; fitOv();
 }
 
 /* ---------- actions ---------- */
@@ -390,4 +391,37 @@ document.addEventListener('submit', async e => {
     if (msg) { if (!error) mode = 'in'; render(); }
   }
 });
+
+/* ---------- sheets: fit the visible screen, swipe down to close ---------- */
+function fitOv() {
+  const v = window.visualViewport; if (!v) return;
+  document.querySelectorAll('.ov').forEach(o => { o.style.top = v.offsetTop + 'px'; o.style.height = v.height + 'px'; o.style.bottom = 'auto'; });
+}
+visualViewport?.addEventListener('resize', fitOv); visualViewport?.addEventListener('scroll', fitOv);
+let drag = null;
+const small = () => !matchMedia('(min-width:721px)').matches;
+document.addEventListener('touchstart', e => {
+  const md = e.target.closest('.ov:not(.ob) .md'); if (!md || !modal || !small()) return;
+  const y = e.touches[0].clientY;
+  drag = { md, y0: y, dy: 0, t: Date.now(), on: false, ok: y - md.getBoundingClientRect().top < 80 || md.scrollTop <= 0 };
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!drag) return;
+  const dy = e.touches[0].clientY - drag.y0;
+  if (!drag.on) {
+    if (dy < -6 || !drag.ok) { drag = null; return; }
+    if (dy < 8) return;
+    if (drag.md.scrollTop > 0 && dy > 0 && e.touches[0].clientY - drag.md.getBoundingClientRect().top >= 80) { drag = null; return; }
+    drag.on = true; drag.md.style.animation = 'none'; drag.md.style.transition = 'none';
+  }
+  e.preventDefault();
+  drag.dy = Math.max(0, dy); drag.md.style.transform = `translateY(${drag.dy}px)`;
+  drag.md.parentElement.style.background = `rgba(10,16,24,${0.6 * (1 - Math.min(1, drag.dy / 420))})`;
+}, { passive: false });
+const endDrag = () => {
+  if (!drag) return; const { md, dy, t, on } = drag; drag = null; if (!on) return;
+  if (dy > 110 || dy / (Date.now() - t) > 0.6) { md.style.transition = 'transform .22s ease-out'; md.style.transform = 'translateY(100%)'; md.parentElement.style.transition = 'background .22s'; md.parentElement.style.background = 'transparent'; setTimeout(() => acts.close(), 200); }
+  else { md.style.transition = 'transform .28s cubic-bezier(.2,.8,.2,1)'; md.style.transform = ''; md.parentElement.style.background = ''; }
+};
+document.addEventListener('touchend', endDrag); document.addEventListener('touchcancel', endDrag);
 render();
