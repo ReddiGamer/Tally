@@ -263,4 +263,10 @@ h1{font-size:26px}
 .fab.dn{width:auto;padding:0 24px 0 20px}.fab.dn em{display:inline}
 @media(min-width:721px){.mbo{display:none!important}}
 @media(max-width:720px){.top{flex-wrap:nowrap;gap:8px}.top h1{min-width:0;font-size:24px}.mo{gap:4px;font-size:13.5px}.mo span{white-space:nowrap}.mo button{width:30px;height:30px}}
+.hero.slim{flex-wrap:wrap;row-gap:10px}
+.sl{flex:1 1 120px}
+.sl strong{display:inline;white-space:nowrap}
+.hero.slim .acts{flex:0 0 auto;margin-left:auto}
+.hero.slim .sm{padding:8px 14px;font-size:14px;min-height:38px}
+@media(max-width:720px){nav .logo{display:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

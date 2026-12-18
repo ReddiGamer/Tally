@@ -174,7 +174,7 @@ const budgetV = () => {
   const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && !t.char && inMo(t)), t => t.amt), mc = mdir ? mdir > 0 ? ' mnext' : ' mprev' : '';
   return `${head('Budget', mnav() + (editMode ? '<button class="pr sm dko" data-a="toggleEdit">Done</button>' : `<button class="icb dko" data-a="toggleEdit" aria-label="Reorder">${ic(PENCIL)}</button>`))}
   ${Math.abs(ta) < 0.005
-    ? `<div class="hero slim"><div class="sl"><i class="ok">${ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</i><div><strong>All assigned</strong><small>To assign $0.00 <button class="inf" data-a="info" aria-label="How To assign works">i</button></small></div></div><div class="acts"><button class="pr sm" data-a="pay">Add paycheck</button><button class="gh sm" data-a="assign">Assign</button></div></div>`
+    ? `<div class="hero slim"><div class="sl"><i class="ok">${ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</i><strong>All assigned</strong><button class="inf" data-a="info" aria-label="How To assign works">i</button></div><div class="acts"><button class="pr sm" data-a="pay">Add paycheck</button><button class="gh sm" data-a="assign">Assign</button></div></div>`
     : `<div class="hero"><span>To assign <button class="inf" data-a="info" aria-label="How To assign works">i</button></span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button></div></div>`}
   <div class="mc${mc}${editMode ? ' editing' : ''}"><div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
   ${dueV()}
