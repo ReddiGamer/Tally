@@ -82,14 +82,15 @@ const gbal = g => r2(g.start + sum(S.tx.filter(t => t.goal == g.id), t => t.amt)
 const holdO = () => [...S.accounts.map(a => ['a:' + a.id, a.name]), ...S.goals.map(g => ['g:' + g.id, 'Goal: ' + g.name])];
 const hName = h => h?.[0] == 'a' ? acc(h.slice(2))?.name : S.goals.find(g => g.id == h?.slice(2))?.name;
 const holder = t => t.acct ? acc(t.acct)?.name : S.goals.find(g => g.id == t.goal)?.name;
-const xfer2 = (from, to, a, d, note) => { const t = rid(), mk = (h, amt, n) => ({ id: rid(), tid: t, date: d, kind: 'xfer', [h[0] == 'a' ? 'acct' : 'goal']: h.slice(2), amt, note: note || n });
-  S.tx.push(mk(from, -a, 'Transfer to ' + hName(to)), mk(to, a, 'Transfer from ' + hName(from))); };
+const xfer2 = (from, to, a, d, note, env) => { const t = rid(), mk = (h, amt, n) => ({ id: rid(), tid: t, date: d, kind: 'xfer', [h[0] == 'a' ? 'acct' : 'goal']: h.slice(2), amt, note: note || n });
+  const o = mk(from, -a, 'Transfer to ' + hName(to)); if (env && from[0] == 'a' && (to[0] == 'g' || acc(to.slice(2))?.bud === false)) o.env = env;
+  S.tx.push(o, mk(to, a, 'Transfer from ' + hName(from))); };
 const inMo = t => t.date.startsWith(month), upTo = t => t.date.slice(0, 7) <= month, all = () => true;
 const fl = (e, p) => { let f = 0, s = 0;
   for (const t of S.tx) { if (!p(t)) continue;
     if (t.kind == 'inc') f += sum((t.alloc || []).filter(a => a[0] == e.id), a => a[1]);
     else if (t.kind == 'move') f += (t.to == e.id ? t.m : 0) - (t.from == e.id ? t.m : 0);
-    else if (t.kind == 'spend' && t.env == e.id && acc(t.acct)?.bud !== false) s -= t.amt; }
+    else if ((t.kind == 'spend' || t.kind == 'xfer') && t.env == e.id && acc(t.acct)?.bud !== false) s -= t.amt; }
   return [f, s]; };
 const toAssign = () => r2(sum(S.accounts, budg) - sum(envs(), e => { const [f, s] = fl(e, all); return f - s; }));
 function split(a) {
@@ -102,7 +103,7 @@ function split(a) {
 const addInc = (a, d, acct, note, sp) => S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, alloc: sp && acc(acct)?.bud !== false ? split(a) : [] });
 const due = () => S.rec.filter(r => r.next <= today()).sort((a, b) => a.next.localeCompare(b.next));
 const postSpend = (r, d) => S.tx.push({ id: rid(), date: d, acct: r.acct, kind: 'spend', env: r.env || null, amt: -r.amt, note: r.name });
-const doPost = r => r.kind == 'inc' ? addInc(r.amt, r.next, r.acct, r.name, true) : r.kind == 'xfer' ? xfer2(r.from, r.to, r.amt, r.next, r.name) : postSpend(r, r.next);
+const doPost = r => r.kind == 'inc' ? addInc(r.amt, r.next, r.acct, r.name, true) : r.kind == 'xfer' ? xfer2(r.from, r.to, r.amt, r.next, r.name, r.xenv) : postSpend(r, r.next);
 function runRec() { let ch = 0;
   for (const r of S.rec) { let n = 0;
     while (r.auto && r.next <= today() && n++ < 24) { doPost(r); r.next = nxt(r); ch = 1; } }
@@ -156,7 +157,7 @@ const txV = () => {
   sel = sel == 'all' || acc(sel) || S.goals.find(g => g.id == sel) ? sel : S.def;
   const bm = runBal(), ix = Object.fromEntries(S.tx.map((t, i) => [t.id, i]));
   const ttl = t => t.note || (t.kind == 'inc' ? 'Deposit' : envName(t.env));
-  const envc = t => t.kind == 'spend' ? envName(t.env) : t.kind == 'inc' ? ((t.alloc || []).length ? 'Split' : 'Unassigned') : 'Transfer';
+  const envc = t => t.kind == 'spend' ? envName(t.env) : t.kind == 'inc' ? ((t.alloc || []).length ? 'Split' : 'Unassigned') : (t.env ? envName(t.env) : 'Transfer');
   const K = { date: t => t.date + String(ix[t.id]).padStart(7, '0'), desc: t => ttl(t).toLowerCase(), env: t => envc(t).toLowerCase(), amt: t => t.amt, bal: t => bm[t.id] };
   const rows = S.tx.filter(t => t.kind != 'move' && (sel == 'all' || t.acct == sel || t.goal == sel)).sort((a, b) => { const x = K[txSort.k](a), y = K[txSort.k](b); return (x < y ? -1 : x > y ? 1 : 0) * txSort.d; });
   const on = k => S.cols?.[k] !== false, ORDC = ['date', 'desc', 'env', 'amt', 'bal'], vis = ORDC.filter(on), W = { date: '48px', desc: 'minmax(0,1fr)', env: '84px', amt: '78px', bal: '84px' };
@@ -288,13 +289,14 @@ const recForm = (r, fn, del) => { const h = holdO(), a0 = r.from || 'a:' + S.def
   { n: 'kind', l: 'Type', t: 'seg', o: [['spend', 'Debit'], ['inc', 'Deposit'], ['xfer', 'Transfer']], v: r.kind || 'spend' },
   { n: 'name', l: 'Name', v: r.name }, { n: 'amt', l: 'Amount', t: 'amount', v: r.amt },
   { n: 'from', l: 'From', t: 'select', o: h, v: a0, c: 'k_xfer' }, { n: 'to', l: 'To', t: 'select', o: h, v: r.to || (h.find(x => x[0] != a0) || h[0])[0], c: 'k_xfer' },
+  { n: 'xenv', l: 'Take from envelope (optional)', t: 'select', o: [['', 'None'], ...envO().slice(1)], v: r.xenv || '', c: 'k_xfer' },
   { n: 'acct', l: 'Account', t: 'select', o: accO(), v: r.acct || S.def, c: 'k_spend k_inc' }, { n: 'env', l: 'Envelope', t: 'select', o: envO(), v: r.env || '', c: 'k_spend' },
   { n: 'freq', l: 'Repeats', t: 'select', o: Object.entries(FQ), v: r.freq || 'm' },
   { n: 'wd', l: 'Day of the week', t: 'select', o: DAYS.map((x, i) => [i, x]), v: r.wd ?? dt(r.next || today()).getDay(), c: 'wk' },
   { n: 'next', l: 'Next date', t: 'date', v: r.next || today() },
   { n: 'auto', l: 'Post automatically', t: 'toggle', v: r.auto }], fn, del,
   f => { const k = f.kind.value; f.querySelectorAll('[class*=k_]').forEach(x => x.hidden = !x.classList.contains('k_' + k)); f.querySelectorAll('.wk').forEach(x => x.hidden = f.freq.value == 'm'); }); };
-const recOf = v => { const o = { kind: v.kind, name: v.name, amt: Math.abs(+v.amt), freq: v.freq, auto: v.auto == 'y', acct: v.acct, env: v.env || null, from: v.from, to: v.to, wd: null };
+const recOf = v => { const o = { kind: v.kind, name: v.name, amt: Math.abs(+v.amt), freq: v.freq, auto: v.auto == 'y', acct: v.acct, env: v.env || null, from: v.from, to: v.to, xenv: v.xenv || null, wd: null };
   if (v.freq == 'm') { o.next = v.next; o.dom = dt(v.next).getDate(); } else { o.wd = +v.wd; o.next = alignWd(v.next, o.wd); } return o; };
 const addRecFn = v => { if (v.kind == 'xfer' && v.from == v.to) return alert('Pick two different places.'); S.rec.push({ id: rid(), ...recOf(v) }); };
 
@@ -378,11 +380,12 @@ const acts = {
     { n: 'env', l: 'Envelope', t: 'select', o: envO(), c: 'k_spend' },
     { n: 'acct', l: 'Account', t: 'select', o: accO(), v: o.acct || selA(), c: 'k_spend k_inc' },
     { n: 'from', l: 'From', t: 'select', o: h, v: fr, c: 'k_xfer' }, { n: 'to', l: 'To', t: 'select', o: h, v: o.to || (h.find(x => x[0] != fr) || h[0])[0], c: 'k_xfer' },
+    { n: 'xenv', l: 'Take from envelope (optional)', t: 'select', o: [['', 'None'], ...envO().slice(1)], c: 'k_xfer' },
     { n: 'date', l: 'Date', t: 'date', v: o.date || today() },
     { n: 'sp', l: 'Split with my plan', t: 'seg', o: [['y', 'Yes'], ['n', 'No']], v: has ? 'y' : 'n', c: 'k_inc' }, { t: 'html', h: '<div id="pv" class="k_inc"></div>' }],
     v => { const a = r2(Math.abs(+v.amt));
       if (v.k == 'inc') addInc(a, v.date, v.acct, v.note || 'Deposit', v.sp == 'y');
-      else if (v.k == 'xfer') { if (v.from == v.to) alert('Pick two different places.'); else xfer2(v.from, v.to, a, v.date, v.note); }
+      else if (v.k == 'xfer') { if (v.from == v.to) alert('Pick two different places.'); else xfer2(v.from, v.to, a, v.date, v.note, v.xenv); }
       else S.tx.push({ id: rid(), date: v.date, acct: v.acct, kind: 'spend', env: v.env || null, amt: -a, note: v.note });
       o.after?.(); }, null,
     f => { const k = f.k.value, a = +f.amt.value || 0;
