@@ -33,6 +33,15 @@ const GRIP = k => `<span class="grip" data-a="noop" data-drag="${k}" aria-label=
 const mval = v => v === '' || v == null || !+v ? '' : (+v).toFixed(2);
 const fmtC = v => { const neg = /^-/.test(v), d = String(v).replace(/\D/g, '').replace(/^0+(?=\d)/, ''); if (!d) return neg ? '-' : ''; const p = d.padStart(3, '0'); return (neg ? '-' : '') + p.slice(0, -2) + '.' + p.slice(-2); };
 const segPrev = {};
+const LOGO = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" style="fill:var(--acc)"/><g style="stroke:var(--on)" stroke-width="5.5" stroke-linecap="round" fill="none"><path d="M18 16v32M28 16v32M38 16v32M48 16v32"/><path d="M10 43L54 21"/></g></svg>';
+const mvTx = (from, to, m) => ({ id: rid(), date: today(), acct: S.def, kind: 'move', from, to, m, amt: 0 });
+const intFields = h => [{ n: 'iron', l: 'Earns interest', t: 'toggle', v: h?.int?.on }, { n: 'apy', l: 'Interest rate (APY %)', t: 'number', opt: 1, v: h?.int?.apy || '', c: 'ip' }];
+const intLive = f => f.querySelectorAll('.ip').forEach(x => x.hidden = !f.iron.checked);
+const intSave = (h, v) => { const on = v.iron == 'y', cur = today().slice(0, 7); h.int = { on, apy: Math.max(0, +v.apy || 0), next: on && !h.int?.on ? cur : (h.int?.next || cur) }; };
+const nm = ym => { const [y, m] = ym.split('-').map(Number), d = new Date(y, m, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const FIT = '.ev b,.ev small,.trow .c-amt,.trow .c-bal,.mini b,.pv b,.row2>b,.hero b,.gbal';
+function fitAll() { document.querySelectorAll(FIT).forEach(el => { el.style.fontSize = ''; let z = parseFloat(getComputedStyle(el).fontSize); while (el.scrollWidth > el.clientWidth + 1 && z > 9) { z -= 0.5; el.style.fontSize = z + 'px'; } }); }
+addEventListener('resize', fitAll); document.fonts?.ready.then(fitAll);
 const cc = (c, i) => c.color || PAL[i % PAL.length][0];
 const mvIn = (a, x, d) => { const i = a.indexOf(x), j = i + d; if (j < 0 || j >= a.length) return; a.splice(i, 1); a.splice(j, 0, x); };
 const START = { Housing: [['Rent', 25], ['Utilities', 5], ['Internet', 2]], Food: [['Groceries', 15], ['Dining Out', 5]],
@@ -40,7 +49,7 @@ const START = { Housing: [['Rent', 25], ['Utilities', 5], ['Internet', 2]], Food
   Savings: [['Emergency Fund', 12], ['Goals', 10]] };
 
 let user = 0, S, view = 'budget', sel, modal, step = 0, msg = '', mode = 'in', mail = '', anim = 0, mdir = 0, navPrev = -1, editMode = false, month = today().slice(0, 7);
-const blank = () => ({ done: false, def: null, accounts: [], cats: [], tx: [], rec: [], goals: [], cols: {}, sample: 500,
+const blank = () => ({ done: false, def: null, accounts: [], cats: [], tx: [], rec: [], goals: [], cols: {}, charity: [], sample: 500,
   theme: 'light', themeSet: 1, accent: '#2457d6', bgs: 'tint' });
 
 /* ---------- storage ---------- */
@@ -61,7 +70,7 @@ async function load(u) {
     if (error) { msg = 'Could not load your budget: ' + error.message + ' (Did you run schema.sql in Supabase?)'; await sb.auth.signOut(); return; }
     S = data?.data || blank(); S.rec ||= []; S.sample ||= 500; S.accent ||= '#2457d6'; S.bgs ||= 'tint';
     if (!S.themeSet) { S.theme = 'light'; S.themeSet = 1; save(); }
-    S.goals ||= []; S.cols ||= {};
+    S.goals ||= []; S.cols ||= {}; S.charity ||= [];
     for (const c of S.cats) for (const e of c.envs.filter(e => e.target > 0)) S.goals.push({ id: rid(), name: e.name, target: e.target, by: e.by || '', start: 0 });
     S.cats.forEach(c => c.envs = c.envs.filter(e => !(e.target > 0))); S.cats = S.cats.filter(c => c.name != 'Goals' || c.envs.length);
     runRec();
@@ -100,13 +109,42 @@ function split(a) {
   if (tp > 0) for (const e of L) if (e.pct > 0) { const x = Math.floor(left * e.pct / Math.max(tp, 100) * 100) / 100; m.set(e.id, r2((m.get(e.id) || 0) + x)); }
   return [...m].filter(([, x]) => x > 0);
 }
-const addInc = (a, d, acct, note, sp, env) => S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, env: env || null, alloc: acc(acct)?.bud === false ? [] : env ? [[env, a]] : sp ? split(a) : [] });
+function plan(a, from) {
+  const ch = [], got = new Map(); let left = a;
+  for (const c of S.charity || []) { const x = r2(Math.min(left, (c.fixed || 0) + a * (c.pct || 0) / 100)); if (x > 0) { ch.push([c, x]); left = r2(left - x); } }
+  const D = [...S.accounts.filter(x => x.id != from).map(o => ({ k: 'a:' + o.id, o })), ...S.goals.map(o => ({ k: 'g:' + o.id, o })), ...envs().map(o => ({ k: 'e:' + o.id, o }))];
+  for (const d of D) if (d.o.fixed > 0 && left > 0) { const x = r2(Math.min(left, d.o.fixed)); got.set(d.k, x); left = r2(left - x); }
+  const tp = sum(D, d => d.o.pct || 0), base = left;
+  if (tp > 0) for (const d of D) if (d.o.pct > 0) { const x = Math.floor(base * d.o.pct / Math.max(tp, 100) * 100) / 100; got.set(d.k, r2((got.get(d.k) || 0) + x)); }
+  const rows = [...got].filter(([, x]) => x > 0), mv = rows.filter(([k]) => k[0] != 'e'), en = rows.filter(([k]) => k[0] == 'e').map(([k, x]) => [k.slice(2), x]);
+  return { ch, mv, en, left: r2(a - sum(ch, x => x[1]) - sum(mv, x => x[1]) - sum(en, x => x[1])) };
+}
+const addInc = (a, d, acct, note, sp, env) => {
+  const bud = acc(acct)?.bud !== false, p = sp && bud && !env ? plan(a, acct) : null, n0 = S.tx.length, gid = rid();
+  S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, env: env || null, alloc: !bud ? [] : env ? [[env, a]] : p ? p.en : [] });
+  if (p) { p.ch.forEach(([c, x]) => S.tx.push({ id: rid(), date: d, acct, kind: 'spend', env: null, amt: -x, note: c.name || 'Charity', char: 1 })); p.mv.forEach(([h, x]) => xfer2('a:' + acct, h, x, d, 'Paycheck split')); }
+  if (S.tx.length > n0 + 1) S.tx.slice(n0).forEach(t => t.gid = gid);
+};
+function intFor(h, ym) {
+  const isA = S.accounts.includes(h), mine = t => isA ? t.acct == h.id : t.goal == h.id, [y, m] = ym.split('-').map(Number), days = new Date(y, m, 0).getDate(), first = ym + '-01', last = ym + '-' + String(days).padStart(2, '0');
+  let b = h.start + sum(S.tx.filter(t => mine(t) && t.date < first), t => t.amt), tot = 0;
+  const inM = S.tx.filter(t => mine(t) && t.date >= first && t.date <= last), dr = Math.pow(1 + h.int.apy / 100, 1 / 365) - 1;
+  for (let d = 1; d <= days; d++) { const ds = ym + '-' + String(d).padStart(2, '0'); b += sum(inM.filter(t => t.date == ds), t => t.amt); tot += Math.max(0, b) * dr; }
+  return r2(tot);
+}
+function runInt() { let ch = 0; const cur = today().slice(0, 7);
+  for (const h of [...S.accounts, ...S.goals]) { const I = h.int; if (!I?.on || !(I.apy > 0)) continue; I.next ||= cur; let n = 0;
+    while (I.next < cur && n++ < 24) { const x = intFor(h, I.next), nx = nm(I.next);
+      if (x > 0) S.tx.push({ id: rid(), date: nx + '-01', [S.accounts.includes(h) ? 'acct' : 'goal']: h.id, kind: 'inc', amt: x, note: 'Interest', env: null, alloc: [], int: I.next });
+      I.next = nx; ch = 1; } }
+  return ch; }
 const due = () => S.rec.filter(r => r.next <= today()).sort((a, b) => a.next.localeCompare(b.next));
 const postSpend = (r, d) => S.tx.push({ id: rid(), date: d, acct: r.acct, kind: 'spend', env: r.env || null, amt: -r.amt, note: r.name });
 const doPost = r => r.kind == 'inc' ? addInc(r.amt, r.next, r.acct, r.name, true) : r.kind == 'xfer' ? xfer2(r.from, r.to, r.amt, r.next, r.name, r.xenv) : postSpend(r, r.next);
 function runRec() { let ch = 0;
   for (const r of S.rec) { let n = 0;
     while (r.auto && r.next <= today() && n++ < 24) { doPost(r); r.next = nxt(r); ch = 1; } }
+  ch = runInt() || ch;
   if (ch) save(); return ch; }
 
 const accO = () => S.accounts.map(a => [a.id, a.name]);
@@ -133,9 +171,11 @@ const goalNeed = (e, av) => { if (!e.by || !(e.target > 0) || av >= e.target) re
   return `<small>${$$(Math.ceil((e.target - av) / m))}/mo by ${fd(e.by)}</small>`; };
 
 const budgetV = () => {
-  const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && inMo(t)), t => t.amt), mc = mdir ? mdir > 0 ? ' mnext' : ' mprev' : '';
-  return `${head('Budget', mnav() + (editMode ? '<button class="pr sm" data-a="toggleEdit">Done</button>' : `<button class="icb" data-a="toggleEdit" aria-label="Reorder">${ic(PENCIL)}</button>`))}
-  <div class="hero"><span>To assign <button class="inf" data-a="info" aria-label="How To assign works">i</button></span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button></div></div>
+  const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && !t.char && inMo(t)), t => t.amt), mc = mdir ? mdir > 0 ? ' mnext' : ' mprev' : '';
+  return `${head('Budget', mnav() + (editMode ? '<button class="pr sm dko" data-a="toggleEdit">Done</button>' : `<button class="icb dko" data-a="toggleEdit" aria-label="Reorder">${ic(PENCIL)}</button>`))}
+  ${Math.abs(ta) < 0.005
+    ? `<div class="hero slim"><div class="sl"><i class="ok">${ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</i><div><strong>All assigned</strong><small>To assign $0.00 <button class="inf" data-a="info" aria-label="How To assign works">i</button></small></div></div><div class="acts"><button class="pr sm" data-a="pay">Add paycheck</button><button class="gh sm" data-a="assign">Assign</button></div></div>`
+    : `<div class="hero"><span>To assign <button class="inf" data-a="info" aria-label="How To assign works">i</button></span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button></div></div>`}
   <div class="mc${mc}${editMode ? ' editing' : ''}"><div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
   ${dueV()}
   ${S.cats.map((c, ci) => `<section class="card cat" data-cid="${c.id}" style="--c:${cc(c, ci)}"><div class="ch">${editMode ? GRIP('cat') : ''}<h2>${esc(c.name)}</h2><button class="ed" data-a="editCat" data-i="${c.id}">Edit</button></div>
@@ -143,7 +183,7 @@ const budgetV = () => {
     return `<div class="env" data-eid="${e.id}" data-a="editEnv" data-i="${e.id}">${editMode ? GRIP('env') : ''}<div class="en">${esc(e.name)}<div class="bar"><u class="${av < 0 ? 'over' : ''}" style="width:${p}%"></u></div></div>
     <div class="ev"><b class="${av < 0 ? 'neg' : ''}">${$$(av)}</b>${s ? `<small>${$$(s)} spent</small>` : ''}</div></div>`; }).join('')}
   <button class="add" data-a="addEnv" data-i="${c.id}">+ Envelope</button></section>`).join('') || '<div class="empty">Add a category to start your budget.</div>'}
-  <div class="acts dash"><button class="add big" data-a="addCat">+ Category</button></div>
+  <div class="acts dash"><button class="add big" data-a="addCat">+ Category</button><button class="add big mbo" data-a="toggleEdit">${editMode ? 'Done' : ic(PENCIL) + ' Reorder'}</button></div>
   <button class="linkrow mbo" data-a="nav" data-v="plan"><span>Paycheck plan</span><i>›</i></button></div>`;
 };
 
@@ -157,7 +197,7 @@ const txV = () => {
   sel = sel == 'all' || acc(sel) || S.goals.find(g => g.id == sel) ? sel : S.def;
   const bm = runBal(), ix = Object.fromEntries(S.tx.map((t, i) => [t.id, i]));
   const ttl = t => t.note || (t.kind == 'inc' ? 'Deposit' : envName(t.env));
-  const envc = t => t.kind == 'spend' ? envName(t.env) : t.kind == 'inc' ? (t.env ? envName(t.env) : (t.alloc || []).length ? 'Split' : 'Unassigned') : (t.env ? envName(t.env) : 'Transfer');
+  const envc = t => t.int ? 'Interest' : t.kind == 'spend' ? (t.char ? 'Charity' : envName(t.env)) : t.kind == 'inc' ? (t.env ? envName(t.env) : (t.alloc || []).length ? 'Split' : 'Unassigned') : (t.env ? envName(t.env) : 'Transfer');
   const K = { date: t => t.date + String(ix[t.id]).padStart(7, '0'), desc: t => ttl(t).toLowerCase(), env: t => envc(t).toLowerCase(), amt: t => t.amt, bal: t => bm[t.id] };
   const rows = S.tx.filter(t => t.kind != 'move' && (sel == 'all' || t.acct == sel || t.goal == sel)).sort((a, b) => { const x = K[txSort.k](a), y = K[txSort.k](b); return (x < y ? -1 : x > y ? 1 : 0) * txSort.d; });
   const on = k => S.cols?.[k] !== false, ORDC = ['date', 'desc', 'env', 'amt', 'bal'], vis = ORDC.filter(on), W = { date: '48px', desc: 'minmax(0,1fr)', env: '84px', amt: '78px', bal: '84px' };
@@ -172,13 +212,19 @@ const txV = () => {
 };
 
 const planV = () => {
-  const L = envs(), fx = sum(L, e => e.fixed || 0), pc = r2(sum(L, e => e.pct || 0));
+  const D = [...S.accounts, ...S.goals, ...envs()], fx = r2(sum(D, e => e.fixed || 0) + sum(S.charity, c => c.fixed || 0)), pc = r2(sum(D, e => e.pct || 0)), cp = r2(sum(S.charity, c => c.pct || 0));
+  const inp = (k, id, o, nm_) => `<input class="pl mny" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(o.fixed)}" data-pf="${k}:${id}:fixed" aria-label="Fixed amount for ${esc(nm_)}"><input class="pl" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0" value="${o.pct || ''}" data-pf="${k}:${id}:pct" aria-label="Percent for ${esc(nm_)}">`;
+  const hd = (t, c2 = 'Rest %') => `<div class="ch"><h2>${t}</h2><span class="cols"><i>Fixed $</i><i>${c2}</i></span></div>`;
   return `${head('Paycheck plan')}
-  <div class="mini"><div><span>Filled first</span><b>${$$(fx)}</b></div><div><span>Then split</span><b class="${pc > 100 ? 'neg' : ''}">${pc}%</b></div></div>
-  ${S.cats.map(c => `<section class="card"><div class="ch"><h2>${esc(c.name)}</h2><span class="cols"><i>Fixed $</i><i>Rest %</i></span></div>
+  <p class="hint">Charity comes off the top. Fixed amounts fill next, then percentages split what's left.</p>
+  <div class="mini" style="grid-template-columns:repeat(3,1fr)"><div><span>Charity</span><b>${cp}%</b></div><div><span>Fixed first</span><b>${$$(fx)}</b></div><div><span>Then split</span><b class="${pc > 100 ? 'neg' : ''}">${pc}%</b></div></div>
+  <section class="card">${hd('Charity', '% of check')}${S.charity.map(c => `<div class="env"><div class="en" data-a="editChar" data-i="${c.id}">${esc(c.name)}</div>${inp('c', c.id, c, c.name)}</div>`).join('')}<button class="add" data-a="addChar">+ Charity</button></section>
+  <section class="card">${hd('Accounts')}${S.accounts.map(a => `<div class="env"><div class="en">${esc(a.name)}</div>${inp('a', a.id, a, a.name)}</div>`).join('')}</section>
+  ${S.goals.length ? `<section class="card">${hd('Goals')}${S.goals.map(g => `<div class="env"><div class="en">${esc(g.name)}</div>${inp('g', g.id, g, g.name)}</div>`).join('')}</section>` : ''}
+  ${S.cats.map(c => `<section class="card">${hd(esc(c.name))}
   ${c.envs.map(e => `<div class="env"><div class="en">${esc(e.name)}</div>
   <input class="pl mny" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(e.fixed)}" data-fx="${e.id}" aria-label="Fixed amount for ${esc(e.name)}">
-  <input class="pl" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0" value="${e.pct || ''}" data-pc="${e.id}" aria-label="Percent for ${esc(e.name)}"></div>`).join('')}</section>`).join('') || '<div class="empty">Add envelopes on the Budget page first.</div>'}
+  <input class="pl" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0" value="${e.pct || ''}" data-pc="${e.id}" aria-label="Percent for ${esc(e.name)}"></div>`).join('')}</section>`).join('')}
   <section class="card"><div class="ch"><h2>Try a paycheck</h2><input class="pl w mny" type="text" inputmode="numeric" value="${mval(S.sample)}" data-sample aria-label="Sample paycheck"></div>${pvH(S.sample, true)}</section>`;
 };
 
@@ -203,6 +249,8 @@ const HELP = [
   ['Every paycheck', '<ol><li>Tap + and set the type to Deposit, or use Add paycheck on Budget.</li><li>Enter the amount. The preview shows where every dollar goes.</li><li>Save. It lands in Transactions and your envelopes fill automatically.</li></ol>'],
   ['First of the month', 'Open Budget. If To assign shows money, tap Assign money, then Fill from my plan, and save. That\'s the whole setup. Unspent envelope money rolls over on its own.'],
   ['What is To assign?', 'It is money in your budgeted accounts that is not in an envelope yet. Tap the i next to it to see the math. You do not have to budget everything: in Accounts, turn off Include in budget for an account, or keep some of its money aside.'],
+  ['Charity and transfers', 'In Paycheck plan, Charity comes off the top of each paycheck, like tithing, and never touches your budget. Accounts and goals can get a share too, and those become transfers in Transactions so you can copy them in your bank app. Envelope shares stay out of Transactions.'],
+  ['Interest', 'Turn on Earns interest in an account or goal and Tally adds the previous month\'s interest on the 1st. It is a deposit you can tap and edit if your bank\'s number differs.'],
   ['How the split works', 'Fixed amounts fill first, top to bottom. Whatever is left is divided by the percentages. Example: a $400 check with Rent fixed at $150, Groceries 50% and Fun 50% gives Rent $150, Groceries $125, Fun $125. If a check is too small for every fixed amount, the top ones fill first.'],
   ['Scheduled', 'Schedule anything that repeats: bills, paychecks, or transfers into your goals. For weekly items you pick the day of the week. Choose Post automatically and it adds itself on the date. Paychecks vary, so leave them on Ask me first and enter the amount when it comes due.'],
   ['Spending', 'Add a debit and pick its envelope. A refund or a returned gift is a Deposit: choose An envelope to put the money back where it came from. An envelope that goes orange is overspent, so move money into it from another envelope or from To assign.'],
@@ -225,8 +273,10 @@ const setV = () => `${head('Settings')}
   <section class="card"><div class="row2"><div class="l"><strong>Signed in as</strong><small>${esc(user.email)}</small></div></div>
   <div class="row2 acct" data-a="out"><div class="l"><strong>Sign out</strong></div></div></section>`;
 
-const pvH = (a, sp) => { const s = sp ? split(a) : [], left = r2(a - sum(s, x => x[1]));
-  return `<div class="pv">${s.map(([i, x]) => `<div><span>${esc(envName(i))}</span><b>${$$(x)}</b></div>`).join('')}<div class="t"><span>To assign</span><b>${$$(left)}</b></div></div>`; };
+const pvH = (a, sp, from) => {
+  const p = sp ? plan(a, from || S.def) : { ch: [], mv: [], en: [], left: a };
+  const g = (t, rows) => rows.length ? `<h5>${t}</h5>` + rows.map(([n, x]) => `<div><span>${esc(n)}</span><b>${$$(x)}</b></div>`).join('') : '';
+  return `<div class="pv">${g('Charity', p.ch.map(([c, x]) => [c.name || 'Charity', x]))}${g('Transfers', p.mv.map(([h, x]) => [hName(h), x]))}${g('Envelopes', p.en.map(([i, x]) => [envName(i), x]))}<div class="t"><span>To assign</span><b>${$$(p.left)}</b></div></div>`; };
 
 const onboard = () => {
   const dots = `<div class="dots">${[0, 1, 2].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>`;
@@ -246,7 +296,7 @@ const onboard = () => {
   return `<div class="ov ob"><div class="md">${dots}${body}</div></div>`;
 };
 
-const authV = () => { const up = mode == 'up'; return `<div class="auth"><form id="af" class="md"><div class="logo" style="padding:0">Tally</div>
+const authV = () => { const up = mode == 'up'; return `<div class="auth"><form id="af" class="md"><div class="logo" style="padding:0">${LOGO}<span>Tally</span></div>
   <h3>${up ? 'Create your account' : 'Welcome back'}</h3>
   <label>Email<input name="email" type="email" autocomplete="email" value="${esc(mail)}" required></label>
   <label>Password<input name="password" type="password" minlength="6" autocomplete="${up ? 'new-password' : 'current-password'}" required></label>
@@ -268,9 +318,9 @@ function render() {
   if (!user || !S) return app.innerHTML = authV();
   const V = { budget: budgetV, txs: txV, plan: planV, rec: recV, goals: goalV, accts: acctV, help: helpV, settings: setV };
   const idx = ORD.indexOf(view), from = navPrev < 0 ? idx : navPrev;
-  app.innerHTML = `<div class="shell"><nav style="--i:${from};--o:${idx < 0 ? 0 : 1}"><div class="logo">Tally</div>${NAV.map(([v, l, p, d]) => `<button data-a="nav" data-v="${v}" class="${view == v ? 'on' : ''}${d ? ' dk' : ''}">${ic(p)}<span>${l}</span></button>`).join('')}
+  app.innerHTML = `<div class="shell"><nav style="--i:${from};--o:${idx < 0 ? 0 : 1}"><div class="logo">${LOGO}<span>Tally</span></div>${NAV.map(([v, l, p, d]) => `<button data-a="nav" data-v="${v}" class="${view == v ? 'on' : ''}${d ? ' dk' : ''}">${ic(p)}<span>${l}</span></button>`).join('')}
   <span class="sp"></span><button class="dk${view == 'settings' || view == 'help' ? ' on' : ''}" data-a="nav" data-v="settings">${ic(COG)}<span>Settings</span></button></nav>
-  <main class="${anim ? 'in' : ''}">${V[view]()}</main><button class="fab" data-a="addTx" aria-label="Add transaction"><b>+</b><em>Add transaction</em></button></div>
+  <main class="${anim ? 'in' : ''}">${V[view]()}</main>${editMode && view == 'budget' ? '<button class="fab dn" data-a="toggleEdit"><b>✓</b><em>Done</em></button>' : '<button class="fab" data-a="addTx" aria-label="Add transaction"><b>+</b><em>Add transaction</em></button>'}</div>
   ${S.done ? '' : onboard()}
   ${modal ? `<div class="ov${modal.sheet ? ' sh' : ''}" data-a="ovc"><div class="bd"></div>${modal.menu
     ? `<div class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.menu.map(([f, l]) => `<button class="mi" data-a="go" data-f="${f}">${l}</button>`).join('')}</div>`
@@ -279,7 +329,7 @@ function render() {
   document.querySelectorAll('.seg.b[data-id]').forEach(el => { const id = el.dataset.id, k = +el.dataset.k, f = segPrev[id] ?? k; el.style.setProperty('--k', f); segPrev[id] = k; if (f != k) requestAnimationFrame(() => requestAnimationFrame(() => el.style.setProperty('--k', k))); });
   navPrev = idx; if (idx >= 0 && idx != from) requestAnimationFrame(() => requestAnimationFrame(() => $('nav')?.style.setProperty('--i', idx)));
   anim = 0; mdir = 0;
-  document.body.style.overflow = modal || !S.done ? 'hidden' : ''; fitOv();
+  document.body.style.overflow = modal || !S.done ? 'hidden' : ''; fitOv(); fitAll();
 }
 
 /* ---------- actions ---------- */
@@ -335,27 +385,30 @@ const acts = {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' })); a.download = 'tally-transactions.csv'; a.click(); },
 
   addAcct: () => form('New account', [{ n: 'name', l: 'Name', v: S.accounts.length ? '' : 'E-Checking' }, { n: 'start', l: 'Current balance', t: 'amount', v: 0, opt: 1 },
-    { n: 'bud', l: 'Include in budget', t: 'toggle', v: 1 }, { n: 'keep', l: 'Keep aside (not budgeted)', t: 'amount', opt: 1, c: 'kp' }],
-    v => { const a = { id: rid(), name: v.name, start: +v.start || 0, bud: v.bud == 'y', keep: Math.abs(+v.keep) || 0 }; S.accounts.push(a); S.def ||= a.id; }, null,
-    f => f.querySelectorAll('.kp').forEach(x => x.hidden = !f.bud.checked)),
+    { n: 'bud', l: 'Include in budget', t: 'toggle', v: 1 }, { n: 'keep', l: 'Keep aside (not budgeted)', t: 'amount', opt: 1, c: 'kp' }, ...intFields()],
+    v => { const a = { id: rid(), name: v.name, start: +v.start || 0, bud: v.bud == 'y', keep: Math.abs(+v.keep) || 0, fixed: 0, pct: 0 }; intSave(a, v); S.accounts.push(a); S.def ||= a.id; }, null,
+    f => { f.querySelectorAll('.kp').forEach(x => x.hidden = !f.bud.checked); intLive(f); }),
   editAcct: d => { const a = acc(d.i); form('Edit account', [{ n: 'name', l: 'Name', v: a.name }, { n: 'start', l: 'Starting balance', t: 'amount', v: a.start, opt: 1 },
     { n: 'bud', l: 'Include in budget', t: 'toggle', v: a.bud !== false }, { n: 'keep', l: 'Keep aside (not budgeted)', t: 'amount', opt: 1, v: a.keep || '', c: 'kp' },
-    { n: 'def', l: 'Default account', t: 'toggle', v: a.id == S.def }],
-    v => { a.name = v.name; a.start = +v.start || 0; a.bud = v.bud == 'y'; a.keep = Math.abs(+v.keep) || 0; if (v.def == 'y') S.def = a.id; },
+    { n: 'def', l: 'Default account', t: 'toggle', v: a.id == S.def }, ...intFields(a)],
+    v => { a.name = v.name; a.start = +v.start || 0; a.bud = v.bud == 'y'; a.keep = Math.abs(+v.keep) || 0; if (v.def == 'y') S.def = a.id; intSave(a, v); },
     S.accounts.length > 1 && (() => { S.accounts = S.accounts.filter(x => x.id != a.id); S.tx = S.tx.filter(t => t.acct != a.id); if (S.def == a.id) S.def = S.accounts[0].id; }),
-    f => f.querySelectorAll('.kp').forEach(x => x.hidden = !f.bud.checked)); },
+    f => { f.querySelectorAll('.kp').forEach(x => x.hidden = !f.bud.checked); intLive(f); }); },
+  addChar: () => form('New charity', [{ n: 'name', l: 'Name', v: S.charity.length ? '' : 'Tithing' }, { n: 'pct', l: 'Percent of each paycheck', t: 'number', opt: 1, v: S.charity.length ? '' : 10 }, { n: 'fixed', l: 'Fixed amount per paycheck (optional)', t: 'amount', opt: 1 }],
+    v => S.charity.push({ id: rid(), name: v.name, pct: Math.abs(+v.pct) || 0, fixed: Math.abs(+v.fixed) || 0 })),
+  editChar: d => { const c = S.charity.find(c => c.id == d.i); form('Edit charity', [{ n: 'name', l: 'Name', v: c.name }], v => c.name = v.name, () => S.charity = S.charity.filter(x => x != c)); },
   addCat: () => form('New category', [{ n: 'name', l: 'Name' }, { n: 'color', l: 'Color', t: 'select', o: PAL, v: PAL[S.cats.length % PAL.length][0] }], v => S.cats.push({ id: rid(), name: v.name, color: v.color, envs: [] })),
   editCat: d => { const c = S.cats.find(c => c.id == d.i); form('Edit category', [{ n: 'name', l: 'Name', v: c.name }, { n: 'color', l: 'Color', t: 'select', o: PAL, v: cc(c, S.cats.indexOf(c)) },
     ],
     v => { c.name = v.name; c.color = v.color; }, () => S.cats = S.cats.filter(x => x != c)); },
-  addGoal: () => form('New goal', [{ n: 'name', l: 'Name' }, { n: 'start', l: 'Starting balance', t: 'amount', v: 0, opt: 1 }, { n: 'target', l: 'Goal amount (optional)', t: 'amount', opt: 1 }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1 }],
-    v => S.goals.push({ id: rid(), name: v.name, target: Math.abs(+v.target) || 0, start: +v.start || 0, by: v.by || '' })),
+  addGoal: () => form('New goal', [{ n: 'name', l: 'Name' }, { n: 'start', l: 'Starting balance', t: 'amount', v: 0, opt: 1 }, { n: 'target', l: 'Goal amount (optional)', t: 'amount', opt: 1 }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1 }, ...intFields()],
+    v => { const g = { id: rid(), name: v.name, target: Math.abs(+v.target) || 0, start: +v.start || 0, by: v.by || '', fixed: 0, pct: 0 }; intSave(g, v); S.goals.push(g); }, null, intLive),
   editGoal: d => { const g = S.goals.find(g => g.id == d.i); form('Edit goal', [{ n: 'name', l: 'Name', v: g.name },
     { t: 'html', h: `<div class="gact"><button type="button" class="gh" data-a="goalIn" data-i="${g.id}">Add money</button><button type="button" class="gh" data-a="goalOut" data-i="${g.id}">Take out</button><button type="button" class="gh" data-a="goalRec" data-i="${g.id}">Schedule deposit</button></div>` },
-    { n: 'target', l: 'Goal amount (optional)', t: 'amount', opt: 1, v: g.target || '' }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1, v: g.by || '' }],
-    v => { g.name = v.name; g.target = Math.abs(+v.target) || 0; g.by = v.by || ''; },
+    { n: 'target', l: 'Goal amount (optional)', t: 'amount', opt: 1, v: g.target || '' }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1, v: g.by || '' }, ...intFields(g)],
+    v => { g.name = v.name; g.target = Math.abs(+v.target) || 0; g.by = v.by || ''; intSave(g, v); },
     () => { const ts = S.tx.filter(t => t.goal == g.id).map(t => t.tid); S.tx = S.tx.filter(t => t.goal != g.id && !ts.includes(t.tid)); S.goals = S.goals.filter(x => x != g);
-      S.rec = S.rec.filter(r => r.from != 'g:' + g.id && r.to != 'g:' + g.id); }); },
+      S.rec = S.rec.filter(r => r.from != 'g:' + g.id && r.to != 'g:' + g.id); }, intLive); },
   goalIn: d => acts.addTx({ k: 'xfer', to: 'g:' + d.i }),
   goalOut: d => acts.addTx({ k: 'xfer', from: 'g:' + d.i }),
   goalRec: d => recForm({ kind: 'xfer', to: 'g:' + d.i, name: S.goals.find(g => g.id == d.i).name + ' deposit' }, addRecFn),
@@ -393,24 +446,27 @@ const acts = {
     f => { const k = f.k.value, a = +f.amt.value || 0;
       f.querySelectorAll('[class*=k_]').forEach(x => x.hidden = !x.classList.contains('k_' + k));
       f.querySelectorAll('.d_env').forEach(x => x.hidden = !(k == 'inc' && f.dst.value == 'env'));
-      $('#pv').innerHTML = k == 'inc' && a > 0 && f.dst.value == 'plan' ? pvH(a, true) : ''; }); },
-  editTx: d => { const t = S.tx.find(t => t.id == d.i), sp = t.kind == 'spend', one = !sp && (t.env || !(t.alloc || []).length);
+      $('#pv').innerHTML = k == 'inc' && a > 0 && f.dst.value == 'plan' ? pvH(a, true, f.acct.value) : ''; }); },
+  editTx: d => { const t = S.tx.find(t => t.id == d.i), sp = t.kind == 'spend', one = !sp && !t.gid && (t.env || !(t.alloc || []).length);
     form(sp ? 'Edit debit' : 'Edit deposit', [
     ...(sp || one ? [{ n: 'amt', l: 'Amount', t: 'amount', v: Math.abs(t.amt) }] : []),
     ...(sp ? [{ n: 'env', l: 'Envelope', t: 'select', o: envO(), v: t.env || '' }] : one ? [{ n: 'env', l: 'Envelope', t: 'select', o: [['', 'To assign'], ...envO().slice(1)], v: t.env || '' }] : []),
-    { n: 'acct', l: 'Account', t: 'select', o: accO(), v: t.acct }, { n: 'date', l: 'Date', t: 'date', v: t.date }, { n: 'note', l: 'Note', opt: 1, v: t.note }],
-    v => { Object.assign(t, { date: v.date, acct: v.acct, note: v.note });
+    ...(t.goal || (t.gid && !sp) ? [] : [{ n: 'acct', l: 'Account', t: 'select', o: accO(), v: t.acct }]), { n: 'date', l: 'Date', t: 'date', v: t.date }, { n: 'note', l: 'Note', opt: 1, v: t.note }],
+    v => { Object.assign(t, { date: v.date, note: v.note }); if (v.acct) t.acct = v.acct;
       if (sp) { t.amt = -Math.abs(+v.amt); t.env = v.env || null; }
-      else if (one) { t.amt = Math.abs(+v.amt); t.env = v.env || null; t.alloc = v.env && acc(v.acct)?.bud !== false ? [[v.env, t.amt]] : []; } },
-    () => S.tx = S.tx.filter(x => x != t)); },
+      else if (one) { t.amt = Math.abs(+v.amt); t.env = v.env || null; t.alloc = t.acct && v.env && acc(t.acct)?.bud !== false ? [[v.env, t.amt]] : []; } },
+    () => S.tx = S.tx.filter(x => x != t && !(t.kind == 'inc' && t.gid && x.gid == t.gid))); },
   delTx: d => { if (!confirm('Delete this transaction?')) return; const t = S.tx.find(t => t.id == d.i);
     S.tx = S.tx.filter(x => x.id != t.id && !(t.tid && x.tid == t.tid)); save(); render(); },
   assign: () => form('Assign money', [
     { t: 'html', h: '<div class="pv t2" id="rem"></div><button type="button" class="gh" data-a="fill">Fill from my plan</button>' },
-    ...S.cats.flatMap(c => [{ t: 'html', h: `<h4>${esc(c.name)}</h4>` }, ...c.envs.map(e => ({ t: 'html', h: `<label class="ar"><span>${esc(e.name)}</span><input class="mny" name="a_${e.id}" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00"></label>` }))])],
-    v => { for (const [k, x] of Object.entries(v)) if (k.startsWith('a_') && +x > 0) S.tx.push({ id: rid(), date: today(), acct: S.def, kind: 'move', from: '', to: k.slice(2), m: r2(+x), amt: 0 }); }, null,
-    f => { const left = r2(toAssign() - sum([...f.querySelectorAll('[name^=a_]')], i => +i.value || 0)); $('#rem').innerHTML = `<span>Left to assign</span><b class="${left < 0 ? 'neg' : ''}">${$$(left)}</b>`; }),
-  fill: () => { const m = Object.fromEntries(split(Math.max(0, toAssign())));
+    ...S.cats.flatMap(c => [{ t: 'html', h: `<h4>${esc(c.name)}</h4>` }, ...c.envs.map(e => { const [f, x] = fl(e, all), b = r2(f - x);
+      return { t: 'html', h: `<div class="ar"><span>${esc(e.name)}${b ? `<small>${$$(b)} now</small>` : ''}</span>${b ? `<label class="cl"><input type="checkbox" name="s_${e.id}" value="y" data-b="${b}"><b>Clear</b></label>` : ''}<input class="mny" name="a_${e.id}" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" aria-label="Assign to ${esc(e.name)}"></div>` }; })])],
+    v => { for (const k of Object.keys(v)) if (k.startsWith('s_')) { const id = k.slice(2), en = findEnv(id)?.[1]; if (!en) continue; const [f, y] = fl(en, all), b = r2(f - y); if (b > 0) S.tx.push(mvTx(id, '', b)); else if (b < 0) S.tx.push(mvTx('', id, -b)); }
+      for (const [k, x] of Object.entries(v)) if (k.startsWith('a_') && +x > 0) S.tx.push(mvTx('', k.slice(2), r2(+x))); }, null,
+    f => { const sw = sum([...f.querySelectorAll('[name^=s_]:checked')], i => +i.dataset.b), left = r2(toAssign() + sw - sum([...f.querySelectorAll('[name^=a_]')], i => +i.value || 0));
+      $('#rem').innerHTML = `<span>Left to assign</span><b class="${left < 0 ? 'neg' : ''}">${$$(left)}</b>`; }),
+  fill: () => { const sw = sum([...document.querySelectorAll('#mf [name^=s_]:checked')], i => +i.dataset.b), m = Object.fromEntries(split(Math.max(0, toAssign() + sw)));
     document.querySelectorAll('#mf [name^=a_]').forEach(i => i.value = m[i.name.slice(2)] ? m[i.name.slice(2)].toFixed(2) : ''); modal.live($('#mf')); },
 
   addRec: () => recForm({}, addRecFn),
@@ -439,7 +495,7 @@ document.addEventListener('input', e => { const t = e.target;
   if (modal?.live && t.form) modal.live(t.form); });
 document.addEventListener('input', e => { if (e.target.classList?.contains('mny')) e.target.value = fmtC(e.target.value); }, true);
 document.addEventListener('change', e => { const d = e.target.dataset, v = Math.max(0, +e.target.value || 0);
-  if (d.acc !== undefined) S.accent = e.target.value; else if (d.fx) findEnv(d.fx)[1].fixed = v; else if (d.pc) findEnv(d.pc)[1].pct = v; else if (d.sample !== undefined) S.sample = v; else if (d.col) { S.cols ||= {}; S.cols[d.col] = e.target.checked; if (!['date', 'desc', 'env', 'amt', 'bal'].some(k => S.cols[k] !== false)) S.cols[d.col] = true; } else return;
+  if (d.acc !== undefined) S.accent = e.target.value; else if (d.fx) findEnv(d.fx)[1].fixed = v; else if (d.pc) findEnv(d.pc)[1].pct = v; else if (d.sample !== undefined) S.sample = v; else if (d.pf) { const [k, id, fld_] = d.pf.split(':'), o = k == 'a' ? acc(id) : k == 'g' ? S.goals.find(g => g.id == id) : S.charity.find(c => c.id == id); if (o) o[fld_] = v; } else if (d.col) { S.cols ||= {}; S.cols[d.col] = e.target.checked; if (!['date', 'desc', 'env', 'amt', 'bal'].some(k => S.cols[k] !== false)) S.cols[d.col] = true; } else return;
   save(); render(); });
 document.addEventListener('submit', async e => {
   e.preventDefault();
