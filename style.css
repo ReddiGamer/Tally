@@ -100,7 +100,7 @@ h2{margin:0;font-size:16px;font-weight:700}h4{margin:8px 0 -4px;font-size:13px;c
 .sub{margin-bottom:14px}
 @media(min-width:721px){.fab{width:auto;height:62px;padding:0 28px 0 22px;right:36px;bottom:36px}.fab em{display:inline}.fab:hover{transform:translateY(-2px);box-shadow:0 14px 34px #0a182a60}}
 .ov{position:fixed;inset:0;background:#0a101899;display:flex;justify-content:center;z-index:20;padding:16px;overflow:auto;animation:fade .18s;overscroll-behavior:contain}
-.md{background:var(--card);border-radius:22px;padding:26px;width:100%;max-width:420px;display:grid;gap:14px;animation:up .25s cubic-bezier(.2,.8,.2,1);margin:auto;max-height:100%;overflow:auto;overscroll-behavior:contain}
+.md{background:var(--card);border-radius:22px;padding:26px;width:100%;max-width:420px;display:grid;gap:14px;animation:up .25s cubic-bezier(.2,.8,.2,1);margin:auto;max-height:100%;overflow:auto;overscroll-behavior:contain;position:relative;z-index:1}
 .md h3{margin:0;font-size:21px;letter-spacing:-.02em}
 .grab{display:none}
 label{display:grid;gap:6px;font-size:13px;color:var(--mut);font-weight:600}
@@ -122,6 +122,8 @@ input,select{padding:12px 14px;border-radius:12px;border:1px solid var(--line);b
 .mi{text-align:left;padding:16px;border-radius:14px;background:var(--bg);font-weight:700;font-size:16px}
 .mi:hover{background:var(--tint)}
 .ob{z-index:10;background:var(--bg)}
+.ov:not(.ob){background:none}
+.bd{position:absolute;inset:0;background:#0a101899;animation:fade .18s}
 .ob .md{max-width:480px;padding:32px;box-shadow:0 20px 60px #0000001a}
 .dots{display:flex;gap:6px}
 .dots i{height:5px;flex:1;border-radius:5px;background:var(--line);transition:background .3s}
@@ -159,7 +161,8 @@ h1{font-size:26px}
 .ob{padding:16px}
 .ob .md,.auth .md{margin:auto;border-radius:24px;padding:24px}
 .sh .md,.ov:not(.ob) .md{animation:sheet .3s cubic-bezier(.2,.8,.2,1)}
-.grab{display:block;width:44px;height:5px;border-radius:5px;background:var(--line);margin:6px auto 8px;flex:none}
+.grab{display:block;height:30px;margin:-6px -20px -6px;flex:none;touch-action:none;position:relative}
+.grab::before{content:'';position:absolute;left:50%;top:10px;width:44px;height:5px;margin-left:-22px;border-radius:5px;background:var(--line)}
 .md h3{touch-action:none}
 .cols i,.pl,.ev{width:80px;min-width:80px}
 .pl{padding:9px 8px}

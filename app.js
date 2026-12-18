@@ -251,7 +251,7 @@ function render() {
   <span class="sp"></span><button class="dk${view == 'settings' || view == 'help' ? ' on' : ''}" data-a="nav" data-v="settings">${ic(COG)}<span>Settings</span></button></nav>
   <main class="${anim ? 'in' : ''}">${V[view]()}</main><button class="fab" data-a="addTx" aria-label="Add transaction"><b>+</b><em>Add transaction</em></button></div>
   ${S.done ? '' : onboard()}
-  ${modal ? `<div class="ov${modal.sheet ? ' sh' : ''}" data-a="ovc">${modal.menu
+  ${modal ? `<div class="ov${modal.sheet ? ' sh' : ''}" data-a="ovc"><div class="bd"></div>${modal.menu
     ? `<div class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.menu.map(([f, l]) => `<button class="mi" data-a="go" data-f="${f}">${l}</button>`).join('')}</div>`
     : `<form id="mf" class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.fields.map(fld).join('')}
     <div class="row">${modal.del ? '<button type="button" class="del" data-a="mdel">Delete</button>' : ''}<button type="button" class="gh" data-a="close">Cancel</button><button class="pr">Save</button></div></form>`}</div>` : ''}`;
@@ -289,7 +289,7 @@ const acts = {
   envDown: d => { const [c, e] = findEnv(d.i); mvIn(c.envs, e, 1); modal = null; save(); render(); },
   out: () => sb.auth.signOut(),
   close: () => { modal = null; render(); },
-  ovc: (d, e) => { if (e.target.classList.contains('ov') && !e.target.classList.contains('ob')) acts.close(); },
+  ovc: (d, e) => { const c = e.target.classList; if (c.contains('bd') || (c.contains('ov') && !c.contains('ob'))) acts.close(); },
   mdel: () => { if (confirm('Delete this? It can\'t be undone.')) { const f = modal.del; modal = null; f(); save(); render(); } },
   mo: d => { const [y, m] = month.split('-').map(Number), x = new Date(y, m - 1 + +d.n, 1);
     month = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); mdir = +d.n; render(); },
@@ -394,34 +394,30 @@ document.addEventListener('submit', async e => {
 
 /* ---------- sheets: fit the visible screen, swipe down to close ---------- */
 function fitOv() {
-  const v = window.visualViewport; if (!v) return;
+  const v = window.visualViewport; if (!v || drag?.on) return;
   document.querySelectorAll('.ov').forEach(o => { o.style.top = v.offsetTop + 'px'; o.style.height = v.height + 'px'; o.style.bottom = 'auto'; });
 }
 visualViewport?.addEventListener('resize', fitOv); visualViewport?.addEventListener('scroll', fitOv);
-let drag = null;
+let drag = null, raf = 0;
 const small = () => !matchMedia('(min-width:721px)').matches;
 document.addEventListener('touchstart', e => {
-  const md = e.target.closest('.ov:not(.ob) .md'); if (!md || !modal || !small()) return;
-  const y = e.touches[0].clientY;
-  drag = { md, y0: y, dy: 0, t: Date.now(), on: false, ok: y - md.getBoundingClientRect().top < 80 || md.scrollTop <= 0 };
+  const h = e.target.closest('.ov:not(.ob) .grab, .ov:not(.ob) .md > h3'); if (!h || !modal || !small()) return;
+  const md = h.closest('.md');
+  drag = { md, bd: md.parentElement.querySelector('.bd'), y0: e.touches[0].clientY, dy: 0, t: Date.now(), on: false };
+  md.style.willChange = 'transform';
 }, { passive: true });
 document.addEventListener('touchmove', e => {
-  if (!drag) return;
-  const dy = e.touches[0].clientY - drag.y0;
-  if (!drag.on) {
-    if (dy < -6 || !drag.ok) { drag = null; return; }
-    if (dy < 8) return;
-    if (drag.md.scrollTop > 0 && dy > 0 && e.touches[0].clientY - drag.md.getBoundingClientRect().top >= 80) { drag = null; return; }
-    drag.on = true; drag.md.style.animation = 'none'; drag.md.style.transition = 'none';
-  }
-  e.preventDefault();
-  drag.dy = Math.max(0, dy); drag.md.style.transform = `translateY(${drag.dy}px)`;
-  drag.md.parentElement.style.background = `rgba(10,16,24,${0.6 * (1 - Math.min(1, drag.dy / 420))})`;
+  if (!drag) return; e.preventDefault();
+  drag.dy = Math.max(0, e.touches[0].clientY - drag.y0);
+  if (!drag.on) { if (drag.dy < 3) return; drag.on = true; drag.md.style.animation = 'none'; }
+  if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (!drag) return;
+    drag.md.style.transform = `translate3d(0,${drag.dy}px,0)`; if (drag.bd) drag.bd.style.opacity = 1 - Math.min(1, drag.dy / 420); });
 }, { passive: false });
 const endDrag = () => {
-  if (!drag) return; const { md, dy, t, on } = drag; drag = null; if (!on) return;
-  if (dy > 110 || dy / (Date.now() - t) > 0.6) { md.style.transition = 'transform .22s ease-out'; md.style.transform = 'translateY(100%)'; md.parentElement.style.transition = 'background .22s'; md.parentElement.style.background = 'transparent'; setTimeout(() => acts.close(), 200); }
-  else { md.style.transition = 'transform .28s cubic-bezier(.2,.8,.2,1)'; md.style.transform = ''; md.parentElement.style.background = ''; }
+  if (!drag) return; const { md, bd, dy, t, on } = drag; drag = null; md.style.willChange = ''; if (!on) return;
+  md.style.transition = 'transform .24s cubic-bezier(.2,.8,.2,1)'; if (bd) bd.style.transition = 'opacity .24s';
+  if (dy > 90 || dy / (Date.now() - t) > 0.6) { md.style.transform = 'translate3d(0,100%,0)'; if (bd) bd.style.opacity = 0; setTimeout(() => acts.close(), 220); }
+  else { md.style.transform = ''; if (bd) bd.style.opacity = ''; }
 };
 document.addEventListener('touchend', endDrag); document.addEventListener('touchcancel', endDrag);
 render();
