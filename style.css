@@ -272,4 +272,25 @@ h1{font-size:26px}
 .held{border-color:var(--acc)}
 .ch>b{font-size:18px;white-space:nowrap}
 @media(min-width:721px){main{padding-bottom:110px}}
+.bh{align-items:flex-start;margin-bottom:16px}
+.eb{display:block;font-size:13px;font-weight:700;color:var(--mut);letter-spacing:.02em;margin-bottom:1px}
+.mn{display:flex;align-items:center;gap:2px;margin-left:-9px}
+.mn h1{font-size:28px;margin:0;white-space:nowrap}
+.chv{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;color:var(--mut);flex:none;transition:background .2s,color .2s}
+.chv svg{width:18px;height:18px;stroke-width:2.3}
+.chv:hover,.chv:active{background:var(--tint);color:var(--acc)}
+.tn{background:var(--tint);color:var(--acc);font-weight:700;padding:0 18px;border-radius:14px}
+.hero.slim .acts button{height:42px;border-radius:14px;font-size:15px;font-weight:700;padding:0 18px;min-height:0}
+.hero.slim .sl strong{font-size:16px}
+@media(max-width:720px){
+.bh{margin-bottom:14px}
+.mn h1{font-size:26px}
+.icb.gear{border:0;background:none;width:40px;height:40px;margin-top:2px}
+.icb.gear svg{width:22px;height:22px}
+.hero.slim{display:grid;gap:12px;padding:14px 16px}
+.hero.slim .acts,.hero:not(.slim) .acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0;width:100%;flex:none}
+.hero:not(.slim) .acts{margin-top:14px}
+.hero .acts button{height:46px;border-radius:14px;padding:0 10px;font-size:15px;min-height:0}
+.hero.slim .acts button{height:46px;padding:0 10px}
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

@@ -174,14 +174,16 @@ const dueV = () => due().length ? `<section class="card due"><div class="ch"><h2
 const goalNeed = (e, av) => { if (!e.by || !(e.target > 0) || av >= e.target) return ''; const n = new Date(), b = dt(e.by), m = Math.max(1, (b.getFullYear() - n.getFullYear()) * 12 + b.getMonth() - n.getMonth());
   return `<small>${$$(Math.ceil((e.target - av) / m))}/mo by ${fd(e.by)}</small>`; };
 
+const budHead = () => `<header class="top bh"><div class="bt"><span class="eb">Budget</span><div class="mn"><button class="chv" data-a="mo" data-n="-1" aria-label="Previous month">${ic('<path d="M15 5l-7 7 7 7"/>')}</button><h1 class="mlab${mdir ? mdir > 0 ? ' mnext' : ' mprev' : ''}">${new Date(month + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric' })}</h1><button class="chv" data-a="mo" data-n="1" aria-label="Next month">${ic('<path d="M9 5l7 7-7 7"/>')}</button></div></div>
+  <div class="hx">${editMode ? '<button class="pr sm dko" data-a="toggleEdit">Done</button>' : `<button class="icb dko" data-a="toggleEdit" aria-label="Reorder">${ic(PENCIL)}</button>`}<button class="icb gear" data-a="nav" data-v="settings" aria-label="Settings">${ic(COG)}</button></div></header>`;
 const heldV = () => { const L = heldTx(); if (!L.length) return '';
   const rels = [...new Set(L.map(t => t.rel))].sort(), title = rels.length == 1 ? 'Held for ' + new Date(rels[0] + 'T12:00:00').toLocaleString('en-US', { month: 'long' }) : 'Held for later';
   return `<section class="card held"><div class="ch"><h2>${title}</h2><b>${$$(sum(L, t => t.hold))}</b></div>${L.map(t => `<div class="row2"><div class="l"><strong>${esc(t.note || 'Deposit')}</strong><small>${fd(t.date)} · releases ${fd(t.rel)}</small></div><b>${$$(t.hold)}</b><button class="gh sm" data-a="release" data-i="${t.id}">Release</button></div>`).join('')}</section>`; };
 const budgetV = () => {
   const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && !t.char && inMo(t)), t => t.amt), mc = mdir ? mdir > 0 ? ' mnext' : ' mprev' : '';
-  return `${head('Budget', mnav() + (editMode ? '<button class="pr sm dko" data-a="toggleEdit">Done</button>' : `<button class="icb dko" data-a="toggleEdit" aria-label="Reorder">${ic(PENCIL)}</button>`))}
+  return `${budHead()}
   ${Math.abs(ta) < 0.005
-    ? `<div class="hero slim"><div class="sl"><i class="ok">${ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</i><strong>All assigned</strong><button class="inf" data-a="info" aria-label="How To assign works">i</button></div><div class="acts"><button class="pr sm" data-a="pay">Add paycheck</button><button class="gh sm" data-a="assign">Assign</button></div></div>`
+    ? `<div class="hero slim"><div class="sl"><i class="ok">${ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</i><strong>All assigned</strong><button class="inf" data-a="info" aria-label="How To assign works">i</button></div><div class="acts"><button class="pr" data-a="pay">Add paycheck</button><button class="tn" data-a="assign">Assign</button></div></div>`
     : `<div class="hero"><span>To assign <button class="inf" data-a="info" aria-label="How To assign works">i</button></span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button></div></div>`}
   <div class="mc${mc}${editMode ? ' editing' : ''}"><div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
   ${dueV()}
