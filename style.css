@@ -65,7 +65,7 @@ h2{margin:0;font-size:16px;font-weight:700}h4{margin:8px 0 -4px;font-size:13px;c
 .neg{color:var(--neg)}.pos{color:var(--pos)}.mut{color:var(--mut)}
 .add{color:var(--acc);font-weight:700;padding:10px 0}
 .add.big{display:block;width:100%;border:1.5px dashed var(--line);border-radius:16px;padding:15px;flex:1}
-.dash{margin-bottom:90px;flex-wrap:nowrap}
+.dash{margin-bottom:14px;flex-wrap:nowrap}
 .pr,.gh{padding:12px 20px;border-radius:999px;font-weight:700;min-height:44px}
 .pr{background:var(--acc);color:var(--on)}
 .gh{background:var(--card);border:1px solid var(--line)}
@@ -271,4 +271,5 @@ h1{font-size:26px}
 @media(max-width:720px){nav .logo{display:none}}
 .held{border-color:var(--acc)}
 .ch>b{font-size:18px;white-space:nowrap}
+@media(min-width:721px){main{padding-bottom:110px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

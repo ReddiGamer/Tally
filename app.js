@@ -183,7 +183,6 @@ const budgetV = () => {
   ${Math.abs(ta) < 0.005
     ? `<div class="hero slim"><div class="sl"><i class="ok">${ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</i><strong>All assigned</strong><button class="inf" data-a="info" aria-label="How To assign works">i</button></div><div class="acts"><button class="pr sm" data-a="pay">Add paycheck</button><button class="gh sm" data-a="assign">Assign</button></div></div>`
     : `<div class="hero"><span>To assign <button class="inf" data-a="info" aria-label="How To assign works">i</button></span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button></div></div>`}
-  ${heldV()}
   <div class="mc${mc}${editMode ? ' editing' : ''}"><div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
   ${dueV()}
   ${S.cats.map((c, ci) => `<section class="card cat" data-cid="${c.id}" style="--c:${cc(c, ci)}"><div class="ch">${editMode ? GRIP('cat') : ''}<h2>${esc(c.name)}</h2><button class="ed" data-a="editCat" data-i="${c.id}">Edit</button></div>
@@ -192,7 +191,8 @@ const budgetV = () => {
     <div class="ev"><b class="${av < 0 ? 'neg' : ''}">${$$(av)}</b>${s ? `<small>${$$(s)} spent</small>` : ''}</div></div>`; }).join('')}
   <button class="add" data-a="addEnv" data-i="${c.id}">+ Envelope</button></section>`).join('') || '<div class="empty">Add a category to start your budget.</div>'}
   <div class="acts dash"><button class="add big" data-a="addCat">+ Category</button><button class="add big mbo" data-a="toggleEdit">${editMode ? 'Done' : ic(PENCIL) + ' Reorder'}</button></div>
-  <button class="linkrow mbo" data-a="nav" data-v="plan"><span>Paycheck plan</span><i>›</i></button></div>`;
+  <button class="linkrow mbo" data-a="nav" data-v="plan"><span>Paycheck plan</span><i>›</i></button></div>
+  ${heldV()}`;
 };
 
 let txSort = { k: 'date', d: -1 };
