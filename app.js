@@ -43,7 +43,7 @@ const relOf = d => nm(d.slice(0, 7)) + '-01';
 const heldTx = () => S.tx.filter(t => t.hold && t.rel > today());
 const FIT = '.ev b,.ev small,.trow .c-amt,.trow .c-bal,.mini b,.pv b,.row2>b,.hero b,.gbal';
 function fitAll() { document.querySelectorAll(FIT).forEach(el => { el.style.fontSize = ''; let z = parseFloat(getComputedStyle(el).fontSize); while (el.scrollWidth > el.clientWidth + 1 && z > 9) { z -= 0.5; el.style.fontSize = z + 'px'; } }); }
-addEventListener('resize', fitAll); document.fonts?.ready.then(fitAll);
+addEventListener('resize', fitAll); document.fonts?.ready.then(() => { fitAll(); syncTt(); });
 const cc = (c, i) => c.color || PAL[i % PAL.length][0];
 const mvIn = (a, x, d) => { const i = a.indexOf(x), j = i + d; if (j < 0 || j >= a.length) return; a.splice(i, 1); a.splice(j, 0, x); };
 const START = { Housing: [['Rent', 25], ['Utilities', 5], ['Internet', 2]], Food: [['Groceries', 15], ['Dining Out', 5]],
@@ -77,6 +77,8 @@ async function pull(force) {
   if (force || (data.data._rev || 0) > (S._rev || 0)) { S = data.data; rowExists = true; normalize(); render(); }
 }
 function normalize() {
+  if (!S.guide) S.guide = S.done ? { open: false, at: 0, st: {}, off: true } : { open: true, at: 0, st: {}, off: false };
+  S.done = true;
   S.rec ||= []; S.sample ||= 500; S.accent ||= '#2457d6'; S.bgs ||= 'tint';
   if (!S.themeSet) { S.theme = 'light'; S.themeSet = 1; save(); }
   S.goals ||= []; S.cols ||= {}; S.charity ||= [];
@@ -220,7 +222,7 @@ const reportV = () => {
   const L = S.tx.filter(t => inMo(t) && !t.adj), sp = L.filter(t => t.kind == 'spend' && !t.char), inc = sum(L.filter(t => t.kind == 'inc' && !t.int), t => t.amt), int = sum(L.filter(t => t.int), t => t.amt), giv = -sum(L.filter(t => t.char), t => t.amt), tot = -sum(sp, t => t.amt);
   const by = {}; sp.forEach(t => { const k = t.env || ''; by[k] = (by[k] || 0) - t.amt; });
   const rows = Object.entries(by).map(([k, v]) => { const f = k && findEnv(k); return [f ? f[1].name : 'No envelope', v, f ? cc(f[0], S.cats.indexOf(f[0])) : '#8896a8']; }).sort((a, b) => b[1] - a[1]), mx = rows[0]?.[1] || 1;
-  return `${head('Reports', '<button class="gh sm" data-a="nav" data-v="settings">Back</button>')}
+  return `${head('Reports')}
   <div class="r2 rmo"><div class="mn"><button class="chv" data-a="mo" data-n="-1" aria-label="Previous month">${ic('<path d="M15 5l-7 7 7 7"/>')}</button><span class="ml mlab${mdir ? mdir > 0 ? ' mnext' : ' mprev' : ''}">${new Date(month + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric' })}</span><button class="chv" data-a="mo" data-n="1" aria-label="Next month">${ic('<path d="M9 5l7 7-7 7"/>')}</button></div></div>
   <div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(tot)}</b></div></div>
   ${giv || int ? `<div class="mini"><div><span>Given</span><b>${$$(giv)}</b></div><div><span>Interest</span><b>${$$(int)}</b></div></div>` : ''}
@@ -231,7 +233,7 @@ const heldV = () => { const L = heldTx(); if (!L.length) return '';
   return `<section class="card held"><div class="ch"><h2>${title}</h2><b>${$$(sum(L, t => t.hold))}</b></div>${L.map(t => `<div class="row2"><div class="l"><strong>${esc(t.note || 'Deposit')}</strong><small>${fd(t.date)} · releases ${fd(t.rel)}</small></div><b>${$$(t.hold)}</b><button class="gh sm" data-a="release" data-i="${t.id}">Release</button></div>`).join('')}</section>`; };
 const budgetV = () => {
   const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && !t.adj && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && !t.char && !t.adj && inMo(t)), t => t.amt), mc = mdir ? mdir > 0 ? ' mnext' : ' mprev' : '';
-  return `${budHead()}
+  return `${budHead()}${gBanner()}
   ${Math.abs(ta) < 0.005
     ? ''
     : `<div class="hero"><span>To assign <button class="inf" data-a="info" aria-label="How To assign works">i</button></span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button></div></div>`}
@@ -247,7 +249,12 @@ const budgetV = () => {
   ${heldV()}`;
 };
 
-let txSort = { k: 'date', d: -1 }, txQ = '';
+let txSort = { k: 'date', d: -1 }, txQ = '', txOpen = false;
+const txHead = () => `<header class="th2${txOpen || txQ ? ' so' : ''}"><h1 class="tt">Transactions</h1>
+  <div class="sb"><button class="si" data-a="srch" aria-label="Search">${ic('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>')}</button><input type="search" data-q placeholder="Search transactions" value="${esc(txQ)}" aria-label="Search transactions" autocomplete="off" enterkeyhint="search"><button class="sx" data-a="srchx" aria-label="Close search">${ic('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+  <div class="hx"><button class="pr dko" data-a="addTx">Add transaction</button><button class="icb gear" data-a="nav" data-v="settings" aria-label="Settings">${ic(COG)}</button></div></header>`;
+const refreshTbl = () => { const d = document.createElement('div'); d.innerHTML = txV(); $('.tbl')?.replaceWith(d.querySelector('.tbl')); fitAll(); };
+function syncTt() { document.querySelectorAll('.th2 .tt').forEach(t => t.style.setProperty('--tw', t.scrollWidth + 'px')); }
 const runBal = () => { const m = {}, g = {};
   S.tx.forEach((t, i) => { (g[t.acct || t.goal] ||= []).push([t, i]); });
   for (const h in g) { let b = acc(h)?.start ?? S.goals.find(x => x.id == h)?.start ?? 0;
@@ -265,8 +272,7 @@ const txV = () => {
   if (!vis.includes('desc')) { if (vis.includes('env')) W.env = 'minmax(0,1fr)'; else vis.forEach(k => W[k] = 'minmax(0,1fr)'); }
   const hide = ORDC.filter(k => !on(k)).join(' '), cols = vis.map(k => W[k]).join(' ');
   const th = (k, l) => `<button class="c-${k}" data-a="sort" data-k="${k}">${l}${txSort.k == k ? (txSort.d < 0 ? ' ↓' : ' ↑') : ''}</button>`;
-  return `${head('Transactions', '<button class="pr dko" data-a="addTx">Add transaction</button>')}
-  <input class="srch" type="search" data-q placeholder="Search transactions" value="${esc(txQ)}" aria-label="Search transactions">
+  return `${txHead()}
   <div class="chips"><button data-a="pick" data-i="all" class="${sel == 'all' ? 'on' : ''}">All</button>${[...S.accounts, ...S.goals].map(a => `<button data-a="pick" data-i="${a.id}" class="${a.id == sel ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>
   <section class="card tbl" data-hide="${hide}" style="--cols:${cols}"><div class="trow th">${th('date', 'Date')}${th('desc', 'Description')}${th('env', 'Envelope')}${th('amt', 'Amount')}${th('bal', 'Balance')}</div>
   ${rows.length ? rows.map((t, i) => `<div class="trow${i % 2 ? ' alt' : ''}" data-a="${t.kind == 'xfer' ? 'delTx' : 'editTx'}" data-i="${t.id}"><span class="c-date">${+t.date.slice(5, 7)}/${+t.date.slice(8)}</span><span class="d c-desc"><b>${esc(ttl(t))}</b>${sel == 'all' || t.hold ? `<small>${[sel == 'all' ? esc(holder(t)) : '', t.hold ? (t.rel > today() ? 'Held until ' : 'Released ') + fd(t.rel) + (t.auto ? ' · assigned' : '') : ''].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="e c-env">${esc(envc(t))}</span><span class="c-amt ${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${$$(t.amt)}</span><span class="c-bal">${$$(bm[t.id])}</span></div>`).join('')
@@ -333,7 +339,8 @@ const setV = () => `${head('Settings')}
   <section class="card"><div class="ch"><h2>Budgeting</h2></div><label class="tg"><span>Budget a month ahead</span><input type="checkbox" data-set="ahead"${S.ahead ? ' checked' : ''}><i></i></label><p class="hint" style="margin:6px 0 12px">New paychecks are held until the 1st of next month, then move into To assign.</p>
   <label class="tg"><span>Auto-assign released money</span><input type="checkbox" data-set="autoAssign"${S.autoAssign ? ' checked' : ''}><i></i></label><p class="hint" style="margin:6px 0 12px">On the 1st, released money goes into your envelopes using your Paycheck plan. Charity and transfers are never repeated.</p></section>
   <section class="card mob"><div class="ch"><h2>Transaction columns</h2></div>${[['date', 'Date'], ['desc', 'Description'], ['env', 'Envelope'], ['amt', 'Amount'], ['bal', 'Balance']].map(([k, l]) => `<label class="ck"><input type="checkbox" data-col="${k}"${S.cols?.[k] !== false ? ' checked' : ''}><i></i><span>${l}</span></label>`).join('')}</section>
-  <section class="card"><div class="row2 acct" data-a="nav" data-v="plan"><div class="l"><strong>Paycheck plan</strong></div><span class="mut">›</span></div>
+  <section class="card"><div class="row2 acct" data-a="gOpenList"><div class="l"><strong>Setup guide</strong><small>${gHandled()} of ${GUIDE.length} steps handled</small></div><span class="mut">›</span></div>
+  <div class="row2 acct" data-a="nav" data-v="plan"><div class="l"><strong>Paycheck plan</strong></div><span class="mut">›</span></div>
   <div class="row2 acct" data-a="nav" data-v="help"><div class="l"><strong>Help and guide</strong></div><span class="mut">›</span></div>
   <div class="row2 acct" data-a="csv"><div class="l"><strong>Export transactions</strong></div><span class="mut">CSV</span></div>
   <div class="row2 acct" data-a="clearEnv"><div class="l"><strong class="neg">Remove all categories and envelopes</strong></div></div></section>
@@ -376,6 +383,68 @@ const authV = () => { const up = mode == 'up'; return `<div class="auth"><form i
   <button class="pr">${up ? 'Create account' : 'Sign in'}</button>${up ? '' : '<button type="button" class="lnk" data-a="forgot">Forgot password?</button>'}
   <button type="button" class="gh" data-a="mode">${up ? 'I already have an account' : 'New here? Create an account'}</button></form></div>`; };
 
+const gfmt = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+const GUIDE = [
+  { id: 'hello', t: 'How Tally works', lead: "Tally is a budget you keep in step with your bank. You type in what your bank shows, then give every dollar a job so nothing disappears by accident.",
+    pts: ["**Accounts** are your real money: checking, savings, cash, Venmo. Tally copies the balances your bank app shows.", "**Envelopes** are jobs for money, like Groceries, Rent and Gas. If money is in an envelope, it's spoken for.", "**To assign** is money in your accounts that doesn't have a job yet. Your goal is to get it down to $0.00.", "**Goals** are savings accounts for things like a car or college. They stay outside your budget so you don't spend them by accident."],
+    tip: "Tally only keeps track of money. It never moves real money, so you still pay bills and make transfers in your bank app.",
+    acts: () => [['Skip the whole guide', 'gSkipAll']] },
+  { id: 'accounts', t: 'Add your bank accounts', lead: "Start with the accounts you spend from. Tally has to match your bank exactly, so the numbers can be trusted.",
+    pts: ["Open your bank app and find each account's **current balance**.", "Tap **Add account** below. Give it a name you'll recognize, like E-Checking, and type the balance.", "Numbers are typed from the right, like a calculator at a store. To enter $1,250.00, type 125000.", "Add your main **checking account first**. It becomes the default account that new transactions use.", "Leave **Include in budget** on for money you want to budget with. Turn it off for money you want to leave alone, like a long-term savings account.", "If you owe money on a card, turn on **Balance is negative** and type what you owe."],
+    tip: "Not sure what to include? Start with just checking. You can add the rest later from the Accounts tab.",
+    acts: () => [['Add account', 'addAcct', true]], extra: () => S.accounts.length ? `<div class="gx">${S.accounts.map(a => `<div class="gxr"><span>${esc(a.name)}</span><b>${$$(bal(a))}</b></div>`).join('')}</div>` : '' },
+  { id: 'goals', t: 'Set up savings goals', opt: 1, lead: "Goals are for money you keep in a separate savings account, like a car fund or a college fund.",
+    pts: ["Tap **New goal**. Name it and type its current balance from your bank app.", "A goal amount and date are **optional**. Add them to see progress, or leave them blank to use the goal like a plain savings account that keeps growing.", "Move money in and out with **Transfer**, from the green **+** button. Money moved into a goal leaves your budget, so you can't spend it by accident.", "Weekly or monthly deposits into a goal are set up later, in the Scheduled step."],
+    tip: "Not saving into a separate account? Skip this. You can save inside the budget with envelopes instead.",
+    acts: () => [['New goal', 'addGoal', true]], extra: () => S.goals.length ? `<div class="gx">${S.goals.map(g => `<div class="gxr"><span>${esc(g.name)}</span><b>${$$(gbal(g))}</b></div>`).join('')}</div>` : '' },
+  { id: 'interest', t: 'Track interest', opt: 1, lead: "If an account or goal earns interest, Tally can add it for you on the 1st of every month.",
+    pts: ["Find the account's **APY** in your bank app. It's the yearly rate, like 4.25%.", "Open **Accounts** (or **Goals**), tap the account, turn on **Earns interest**, and type the rate.", "On the 1st, Tally adds last month's interest as a deposit called Interest. It's an estimate from your daily balances.", "If your bank shows a slightly different amount, tap the Interest row in Transactions and change it."],
+    tip: "Accounts that don't earn interest can simply be left with the switch off.", acts: () => [['Open Accounts', 'gnav', true, 'accts']] },
+  { id: 'envelopes', t: 'Create your envelopes', lead: "Envelopes are the jobs your money does. They're grouped into categories so the page stays easy to read.",
+    pts: ["Tap **Use starter envelopes** for a ready-made set: Housing, Food, Transportation, Lifestyle and Savings. Or build your own.", "Change things any time on the Budget page. Tap a category's **Edit** to rename or delete it, or tap **+ Envelope** to add one.", "Tap the **pencil** (on a phone, **Reorder** at the bottom of Budget) to drag envelopes into any order, even between categories.", "Only make envelopes for things you really spend on. Fewer envelopes are easier to keep up with."],
+    tip: "Money left in an envelope rolls over to next month by itself.",
+    acts: () => S.cats.length ? [['Add a category', 'addCat']] : [['Use starter envelopes', 'starter', true], ['Build my own', 'addCat']],
+    extra: () => S.cats.length ? `<div class="gx"><div class="gxr"><span>Categories</span><b>${S.cats.length}</b></div><div class="gxr"><span>Envelopes</span><b>${sum(S.cats, c => c.envs.length)}</b></div></div>` : '' },
+  { id: 'assign', t: 'Give your money jobs', lead: "Right now the money in your budgeted accounts is waiting in To assign. Let's put it into envelopes.",
+    pts: ["On the Budget page, tap **Assign** (or the green check at the top if it says All assigned).", "Type how much each envelope should get. **Left to assign** at the top counts down as you go. Aim for $0.00.", "Tap **Fill from my plan** to split the money using your Paycheck plan. You'll set that up in the next step.", "Each month you can tap **Clear** next to an envelope to send its leftover back to To assign, then type a round number again. Leave savings envelopes alone so they keep growing.", "If an envelope turns **orange**, it's overspent. Tap **Cover** on it to move money in."],
+    tip: "To assign can sit above zero, and that's fine. It just means that money doesn't have a job yet.",
+    acts: () => [['Open Assign', 'assign', true]], extra: () => `<div class="gx"><div class="gxr"><span>To assign right now</span><b>${$$(toAssign())}</b></div></div>` },
+  { id: 'plan', t: 'Set your paycheck plan', opt: 1, lead: "Your pay changes every time, so Tally splits each paycheck using rules you set once.",
+    pts: ["**Charity** comes off the top, like tithing. It's recorded as a payment but never counts against your budget.", "**Fixed $** amounts are filled first, in order from the top. Use them for things like rent.", "**Rest %** splits whatever is left. Percentages can go to envelopes, other bank accounts and goals.", "Shares that go to another account or goal become **transfers in Transactions**, so you can copy them into your bank app. Envelope shares don't create transactions.", "Use **Try a paycheck** at the bottom of the plan to see exactly where $500 would go."],
+    tip: "Percentages don't have to add up to 100. Whatever is left over stays in To assign.", acts: () => [['Open Paycheck plan', 'gnav', true, 'plan']] },
+  { id: 'txs', t: 'Add your first transactions', lead: "Every time you spend or get paid, add it so Tally keeps matching your bank.",
+    pts: ["Tap the green **+** button. Choose **Debit** for money out, **Deposit** for money in, or **Transfer** to move money between accounts and goals.", "For a debit, type a description and an amount, pick the envelope it came from, and save.", "As you type a description you've used before, suggestions drop down. Tap one to fill in the envelope, account and usual amount.", "For a paycheck, choose **Deposit** and pick **My plan**. The preview shows where every dollar goes before you save.", "Tap any row in **Transactions** to edit or delete it. Use the magnifying glass to search, and tap a column title to sort."],
+    tip: "Add transactions the same day if you can. It takes ten seconds and keeps everything accurate.", acts: () => [['Add a transaction', 'addTx', true]] },
+  { id: 'ahead', t: 'Budget a month ahead', opt: 1, lead: "Some people budget with last month's income. Tally can hold new paychecks until the 1st so you only budget money you already have.",
+    pts: ["Turn on **Budget a month ahead** below. New deposits are held until the 1st of next month, then move into To assign by themselves.", "Held money shows in a card at the bottom of the Budget page. Tap **Release** to free one early if you need it.", "Turn on **Auto-assign** to have released money sorted into your envelopes using your plan. Charity and transfers are never done twice."],
+    tip: "Starting in the middle of a month? Leave this off for now, or switch off Hold for next month on your first paycheck.",
+    extra: () => `<div class="gtg"><label class="tg"><span>Budget a month ahead</span><input type="checkbox" data-set="ahead"${S.ahead ? ' checked' : ''}><i></i></label><label class="tg"><span>Auto-assign released money</span><input type="checkbox" data-set="autoAssign"${S.autoAssign ? ' checked' : ''}><i></i></label></div>` },
+  { id: 'sched', t: 'Schedule bills and transfers', opt: 1, lead: "Things that repeat can be added once, and Tally takes care of them.",
+    pts: ["Open **Scheduled** and tap **New**. Choose **Debit** for a bill, **Deposit** for a paycheck, or **Transfer** for a regular move into savings.", "Pick how often it repeats. Weekly items let you choose the **day of the week**.", "Turn on **Post automatically** and it adds itself on its date. Leave it off and Tally reminds you under **Due now**.", "For a weekly transfer into a goal, you can have an envelope pay for it so To assign stays balanced."],
+    tip: "Paychecks change, so leave scheduled paychecks on reminders and type the real amount when it arrives.", acts: () => [['Add a scheduled item', 'addRec', true]] },
+  { id: 'accurate', t: 'Keep it accurate', lead: "A few small habits keep Tally matching your bank.",
+    pts: ["**Reconcile** now and then. Open an account, tap **Reconcile with bank**, and type your bank's balance. Tally shows any difference and can add an adjustment.", "**Download a backup** in Settings once in a while. It's a file you can restore from if anything ever goes wrong.", "If you use Tally on two devices, it refreshes when you come back to it and asks before overwriting newer changes."],
+    tip: "If the numbers ever feel off, reconcile that account first.", acts: () => [['Download backup', 'backup', true], ['Open Accounts', 'gnav', false, 'accts']] },
+  { id: 'fin', t: "You're all set", lead: "Here's the routine that keeps your budget working.",
+    pts: ["**When you get paid:** tap +, choose Deposit, and let your plan split it.", "**When you spend:** tap +, choose Debit, and pick the envelope.", "**On the 1st:** tap Assign, Clear anything you want to reset, and fill your envelopes.", "**Any time:** Settings has this guide, Help and the Spending report."],
+    extra: () => { const sk = GUIDE.filter(x => S.guide.st[x.id] == 'skip'); return sk.length ? `<div class="gtip"><b>Skipped</b><span>${sk.map(x => esc(x.t)).join(', ')}. Tap All steps to finish them any time.</span></div>` : ''; } }
+];
+const gHandled = () => GUIDE.filter(x => S.guide.st[x.id]).length;
+const gBanner = () => { const g = S.guide; if (!g || g.open || g.off || gHandled() >= GUIDE.length) return ''; return `<div class="gbn"><div><strong>Finish setting up</strong><small>${gHandled()} of ${GUIDE.length} steps handled</small></div><button class="pr sm" data-a="gOpen">Continue</button><button class="x" data-a="gOff" aria-label="Dismiss">✕</button></div>`; };
+const guideV = () => {
+  const g = S.guide, n = GUIDE.length;
+  if (g.list) return `<div class="ov ob"><div class="md gd"><div class="gbody"><h3>Setup guide</h3><p>${gHandled()} of ${n} steps handled. Tap any step to open it. Skipped steps can be finished any time.</p><div class="gl">${GUIDE.map((x, i) => `<button class="glr" data-a="gGo" data-i="${i}"><i class="gi ${g.st[x.id] || ''}">${g.st[x.id] == 'done' ? ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : g.st[x.id] == 'skip' ? ic('<path d="M6 12h12"/>') : i + 1}</i><span>${esc(x.t)}${x.opt ? '<small>Optional</small>' : ''}</span><em>${g.st[x.id] == 'skip' ? 'Skipped' : g.st[x.id] == 'done' ? 'Done' : ''}</em></button>`).join('')}</div></div><div class="gfoot"><button class="pr" data-a="gExit">Close</button></div></div></div>`;
+  const x = GUIDE[g.at], last = g.at == n - 1;
+  return `<div class="ov ob"><div class="md gd"><div class="gbody">
+    <div class="gtop2"><span class="gp">Step ${g.at + 1} of ${n}</span><div><button class="lnk" data-a="gList">All steps</button><button class="lnk" data-a="gExit">Exit</button></div></div>
+    <div class="gprog"><u style="width:${(g.at + 1) / n * 100}%"></u></div>
+    <h3>${esc(x.t)}${x.opt ? '<span class="pill">Optional</span>' : ''}</h3><p class="lead">${gfmt(x.lead)}</p>
+    <ol class="gs">${x.pts.map(p => `<li>${gfmt(p)}</li>`).join('')}</ol>
+    ${x.tip ? `<div class="gtip"><b>Tip</b><span>${gfmt(x.tip)}</span></div>` : ''}${x.extra ? x.extra() : ''}
+    ${x.acts ? `<div class="gacts">${x.acts().map(([l, a, p, v]) => `<button class="${p ? 'pr' : 'gh'}" data-a="${a}"${v ? ` data-v="${v}"` : ''}>${l}</button>`).join('')}</div>` : ''}
+  </div><div class="gfoot">${g.at ? '<button class="gh" data-a="gBack">Back</button>' : ''}${last ? '' : '<button class="gh" data-a="gSkip">Skip</button>'}<button class="pr" data-a="gNext">${last ? 'Finish' : 'Continue'}</button></div></div></div>`;
+};
+function gMove(st) { const g = S.guide; g.st[GUIDE[g.at].id] = st; if (g.at >= GUIDE.length - 1) Object.assign(g, { open: false, off: true, ret: false }); else g.at++; save(); render(); }
 const pwV = () => `<div class="auth"><form id="rf" class="md"><div class="logo" style="padding:0">${LOGO}<span>Tally</span></div><h3>Choose a new password</h3>
   <label>New password<input name="pw" type="password" minlength="6" autocomplete="new-password" required></label>
   <label>Confirm password<input name="pw2" type="password" minlength="6" autocomplete="new-password" required></label>
@@ -397,7 +466,7 @@ function render() {
   app.innerHTML = `<div class="shell"><nav style="--i:${from};--o:${idx < 0 ? 0 : 1}"><div class="logo">${LOGO}<span>Tally</span></div>${NAV.map(([v, l, p, d]) => `<button data-a="nav" data-v="${v}" class="${view == v ? 'on' : ''}${d ? ' dk' : ''}">${ic(p)}<span>${l}</span></button>`).join('')}
   <span class="sp"></span><button class="dk${view == 'settings' || view == 'help' ? ' on' : ''}" data-a="nav" data-v="settings">${ic(COG)}<span>Settings</span></button></nav>
   <main class="${anim ? 'in' : ''}">${V[view]()}</main>${editMode && view == 'budget' ? '<button class="fab dn" data-a="toggleEdit"><b>✓</b><em>Done</em></button>' : '<button class="fab" data-a="addTx" aria-label="Add transaction"><b>+</b><em>Add transaction</em></button>'}</div>
-  ${S.done ? '' : onboard()}
+  ${S.guide?.open ? guideV() : ''}${S.guide?.ret && !S.guide.open ? '<button class="gret" data-a="gOpen">‹ Back to setup guide</button>' : ''}
   ${modal ? `<div class="ov${modal.sheet ? ' sh' : ''}" data-a="ovc"><div class="bd"></div>${modal.menu
     ? `<div class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.menu.map(([f, l]) => `<button class="mi" data-a="go" data-f="${f}">${l}</button>`).join('')}</div>`
     : `<form id="mf" class="md"><div class="grab"></div><h3>${modal.title}</h3>${modal.fields.map(fld).join('')}
@@ -405,7 +474,7 @@ function render() {
   document.querySelectorAll('.seg.b[data-id]').forEach(el => { const id = el.dataset.id, k = +el.dataset.k, f = segPrev[id] ?? k; el.style.setProperty('--k', f); segPrev[id] = k; if (f != k) requestAnimationFrame(() => requestAnimationFrame(() => el.style.setProperty('--k', k))); });
   navPrev = idx; if (idx >= 0 && idx != from) requestAnimationFrame(() => requestAnimationFrame(() => $('nav')?.style.setProperty('--i', idx)));
   anim = 0; mdir = 0;
-  document.body.style.overflow = modal || !S.done ? 'hidden' : ''; fitOv(); fitAll();
+  document.body.style.overflow = modal || S.guide?.open ? 'hidden' : ''; fitOv(); fitAll(); syncTt();
 }
 
 /* ---------- actions ---------- */
@@ -428,6 +497,18 @@ const addRecFn = v => { if (v.kind == 'xfer' && v.from == v.to) return alert('Pi
 
 const acts = {
   noop: () => {},
+  gNext: () => gMove('done'), gSkip: () => gMove('skip'),
+  gBack: () => { S.guide.at = Math.max(0, S.guide.at - 1); render(); },
+  gGo: d => { Object.assign(S.guide, { at: +d.i, list: false }); save(); render(); },
+  gList: () => { S.guide.list = true; render(); },
+  gExit: () => { Object.assign(S.guide, { open: false, list: false, ret: false }); save(); render(); },
+  gOpen: () => { Object.assign(S.guide, { open: true, off: false, ret: false, list: false }); save(); render(); },
+  gOpenList: () => { Object.assign(S.guide, { open: true, off: false, ret: false, list: true }); save(); render(); },
+  gOff: () => { S.guide.off = true; save(); render(); },
+  gSkipAll: () => { GUIDE.forEach(x => S.guide.st[x.id] ||= 'skip'); Object.assign(S.guide, { open: false, off: true, ret: false }); save(); render(); },
+  gnav: d => { Object.assign(S.guide, { open: false, ret: true }); editMode = false; view = d.v; anim = 1; save(); render(); scrollTo(0, 0); },
+  srch: () => { txOpen = true; $('.th2')?.classList.add('so'); $('.th2 input')?.focus(); },
+  srchx: () => { txOpen = false; const i = $('.th2 input'); if (txQ) { txQ = ''; if (i) i.value = ''; refreshTbl(); } $('.th2')?.classList.remove('so'); i?.blur(); },
   recon: d => { const isA = d.k == 'a', h = isA ? acc(d.i) : S.goals.find(g => g.id == d.i), cur = isA ? bal(h) : gbal(h);
     form('Reconcile ' + h.name, [{ t: 'html', h: '<div class="pv t2" id="rcd"></div>' }, { n: 'bank', l: 'Balance in your bank app', t: 'amount' }, { n: 'neg', l: 'Balance is negative', t: 'toggle' }, { n: 'date', l: 'Date', t: 'date', v: today() }],
       v => { const diff = r2((v.neg == 'y' ? -1 : 1) * Math.abs(+v.bank || 0) - cur); h.recon = { date: v.date, bal: r2(cur + diff) };
@@ -445,7 +526,7 @@ const acts = {
     if (f.k.value == 'inc' && x.env && f.denv && [...f.denv.options].some(o => o.value == x.env)) { f.denv.value = x.env; const r = f.querySelector('input[name=dst][value=env]'); if (r) { r.checked = true; r.closest('.seg')?.style.setProperty('--k', 1); } }
     if (x.acct && [...f.acct.options].some(o => o.value == x.acct)) f.acct.value = x.acct;
     if (!f.amt.value && x.amt[1] >= 2) f.amt.value = (+x.amt[0]).toFixed(2);
-    $('#sg').innerHTML = ''; sgList = []; modal.live?.(f); },
+    hideSg(); modal.live?.(f); },
   toggleEdit: () => { if (!editMode) { editMode = true; return render(); }
     const mc = $('.mc'); if (mc?.classList.contains('leaving')) return;
     if (!mc) { editMode = false; return render(); }
@@ -524,7 +605,7 @@ const acts = {
     v => { if (v.ef != v.et) S.tx.push({ id: rid(), date: v.date, acct: S.def, kind: 'move', from: v.ef, to: v.et, m: r2(Math.abs(+v.amt)), amt: 0 }); }); },
   addTx: (o = {}) => { const has = envs().some(e => e.fixed > 0 || e.pct > 0), h = holdO(), fr = o.from || 'a:' + S.def, eo = [['', 'To assign'], ...envO().slice(1)]; form('Add transaction', [
     { n: 'k', l: 'Type', t: 'seg', o: [['spend', 'Debit'], ['inc', 'Deposit'], ['xfer', 'Transfer']], v: o.k || 'spend' },
-    { n: 'note', l: 'Description', opt: 1, v: o.note, at: 'autocomplete="off" autocapitalize="words"' }, { t: 'html', h: '<div id="sg" class="sg k_spend k_inc"></div>' },
+    { t: 'html', h: `<div class="ac"><label>Description<input name="note" type="text" value="${esc(o.note)}" autocomplete="off" autocapitalize="words"></label><div id="sg" class="sg"><div class="sgi"></div></div></div>` },
     { n: 'amt', l: 'Amount', t: 'amount', v: o.amt },
     { n: 'env', l: 'Envelope', t: 'select', o: envO(), c: 'k_spend' },
     { n: 'acct', l: 'Account', t: 'select', o: accO(), v: o.acct || selA(), c: 'k_spend k_inc' },
@@ -579,21 +660,30 @@ const acts = {
 document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t) acts[t.dataset.a]?.(t.dataset, e); });
 let sgList = [];
 const mode_ = a => { const m = {}; a.forEach(x => { if (x != null && x !== '') m[x] = (m[x] || 0) + 1; }); const e = Object.entries(m).sort((a, b) => b[1] - a[1])[0]; return e || ['', 0]; };
+function hideSg() { const b = $('#sg'); if (!b) return; b.classList.remove('show'); b.parentNode.classList.remove('open'); sgList = []; setTimeout(() => { if (!b.classList.contains('show')) b.firstElementChild.innerHTML = ''; }, 280); }
 function showSg(f) {
   const q = f.note.value.trim().toLowerCase(), k = f.k.value, box = $('#sg'); if (!box) return;
-  if (!q || k == 'xfer') { box.innerHTML = ''; sgList = []; return; }
+  if (!q || k == 'xfer') return hideSg();
   const g = {}; S.tx.forEach((t, i) => { if (t.kind == k && t.note) (g[t.note.toLowerCase()] ||= []).push([t, i]); });
   sgList = Object.entries(g).filter(([key]) => key.includes(q)).map(([key, a]) => { const L = a.map(x => x[0]);
     return { note: L[L.length - 1].note, n: L.length, pre: key.startsWith(q) ? 0 : 1, last: Math.max(...a.map(x => x[1])), env: mode_(L.map(t => t.env))[0], acct: mode_(L.map(t => t.acct))[0], amt: mode_(L.map(t => Math.abs(t.amt))) }; })
     .sort((a, b) => a.pre - b.pre || b.n - a.n || b.last - a.last).slice(0, 4);
-  box.innerHTML = sgList.map((x, i) => `<button type="button" data-a="sgPick" data-i="${i}"><b>${esc(x.note)}</b><small>${[x.env ? envName(x.env) : '', acc(x.acct)?.name, x.amt[1] >= 2 ? $$(+x.amt[0]) : ''].filter(Boolean).join(' · ')}</small></button>`).join('');
+  if (!sgList.length) return hideSg();
+  box.firstElementChild.innerHTML = sgList.map((x, i) => { const cutAt = x.note.toLowerCase().indexOf(q) + q.length;
+    return `<button type="button" data-a="sgPick" data-i="${i}"><i>${ic('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>')}</i><span class="sgt">${esc(x.note.slice(0, cutAt))}<b>${esc(x.note.slice(cutAt))}</b></span><small>${[x.env ? envName(x.env) : '', x.amt[1] >= 2 ? $$(+x.amt[0]) : ''].filter(Boolean).join(' · ')}</small></button>`; }).join('');
+  box.classList.add('show'); box.parentNode.classList.add('open');
 }
 document.addEventListener('input', e => { const t = e.target;
-  if (t.dataset?.q !== undefined) { txQ = t.value; const d = document.createElement('div'); d.innerHTML = txV(); $('.tbl')?.replaceWith(d.querySelector('.tbl')); fitAll(); return; }
+  if (t.dataset?.q !== undefined) { txQ = t.value; refreshTbl(); return; }
   if (t.type == 'radio') { const sg = t.closest('.seg'); if (sg) sg.style.setProperty('--k', [...sg.querySelectorAll('input')].indexOf(t)); }
+  if (t.name == 'k') hideSg();
   if (t.name == 'note' && t.form && $('#sg')) showSg(t.form);
   if (modal?.live && t.form) modal.live(t.form); });
 document.addEventListener('input', e => { if (e.target.classList?.contains('mny')) e.target.value = fmtC(e.target.value); }, true);
+document.addEventListener('pointerdown', e => { if (e.target.closest('.sg')) e.preventDefault(); });
+document.addEventListener('focusout', e => { const t = e.target;
+  if (t.name == 'note' && $('#sg')) setTimeout(hideSg, 140);
+  if (t.dataset?.q !== undefined && !t.value && txOpen) setTimeout(() => acts.srchx(), 120); });
 document.addEventListener('change', e => { if (e.target.id == 'rfile') return restoreFile(e.target); const d = e.target.dataset, v = Math.max(0, +e.target.value || 0);
   if (d.set) { S[d.set] = e.target.checked; save(); return; } if (d.acc !== undefined) S.accent = e.target.value; else if (d.fx) findEnv(d.fx)[1].fixed = v; else if (d.pc) findEnv(d.pc)[1].pct = v; else if (d.sample !== undefined) S.sample = v; else if (d.pf) { const [k, id, fld_] = d.pf.split(':'), o = k == 'a' ? acc(id) : k == 'g' ? S.goals.find(g => g.id == id) : S.charity.find(c => c.id == id); if (o) o[fld_] = v; } else if (d.col) { S.cols ||= {}; S.cols[d.col] = e.target.checked; if (!['date', 'desc', 'env', 'amt', 'bal'].some(k => S.cols[k] !== false)) S.cols[d.col] = true; } else return;
   save(); render(); });
@@ -616,7 +706,7 @@ function fitOv() {
   const v = window.visualViewport; if (!v || drag?.on) return;
   document.querySelectorAll('.ov').forEach(o => { o.style.top = v.offsetTop + 'px'; o.style.height = v.height + 'px'; o.style.bottom = 'auto'; });
 }
-visualViewport?.addEventListener('resize', fitOv); visualViewport?.addEventListener('scroll', fitOv);
+window.visualViewport?.addEventListener('resize', fitOv); window.visualViewport?.addEventListener('scroll', fitOv);
 let drag = null, raf = 0;
 const small = () => !matchMedia('(min-width:721px)').matches;
 document.addEventListener('touchstart', e => {
