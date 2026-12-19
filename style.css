@@ -269,4 +269,6 @@ h1{font-size:26px}
 .hero.slim .acts{flex:0 0 auto;margin-left:auto}
 .hero.slim .sm{padding:8px 14px;font-size:14px;min-height:38px}
 @media(max-width:720px){nav .logo{display:none}}
+.held{border-color:var(--acc)}
+.ch>b{font-size:18px;white-space:nowrap}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

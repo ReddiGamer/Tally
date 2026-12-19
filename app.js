@@ -39,6 +39,8 @@ const intFields = h => [{ n: 'iron', l: 'Earns interest', t: 'toggle', v: h?.int
 const intLive = f => f.querySelectorAll('.ip').forEach(x => x.hidden = !f.iron.checked);
 const intSave = (h, v) => { const on = v.iron == 'y', cur = today().slice(0, 7); h.int = { on, apy: Math.max(0, +v.apy || 0), next: on && !h.int?.on ? cur : (h.int?.next || cur) }; };
 const nm = ym => { const [y, m] = ym.split('-').map(Number), d = new Date(y, m, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const relOf = d => nm(d.slice(0, 7)) + '-01';
+const heldTx = () => S.tx.filter(t => t.hold && t.rel > today());
 const FIT = '.ev b,.ev small,.trow .c-amt,.trow .c-bal,.mini b,.pv b,.row2>b,.hero b,.gbal';
 function fitAll() { document.querySelectorAll(FIT).forEach(el => { el.style.fontSize = ''; let z = parseFloat(getComputedStyle(el).fontSize); while (el.scrollWidth > el.clientWidth + 1 && z > 9) { z -= 0.5; el.style.fontSize = z + 'px'; } }); }
 addEventListener('resize', fitAll); document.fonts?.ready.then(fitAll);
@@ -77,7 +79,8 @@ async function load(u) {
   }
   render();
 }
-document.addEventListener('visibilitychange', () => { if (S && !document.hidden && runRec()) render(); });
+let dayKey = today();
+document.addEventListener('visibilitychange', () => { if (S && !document.hidden) { const ch = runRec(); if (ch || dayKey !== today()) { dayKey = today(); render(); } } });
 
 /* ---------- budget math ---------- */
 const acc = i => S.accounts.find(a => a.id == i);
@@ -101,7 +104,7 @@ const fl = (e, p) => { let f = 0, s = 0;
     else if (t.kind == 'move') f += (t.to == e.id ? t.m : 0) - (t.from == e.id ? t.m : 0);
     else if ((t.kind == 'spend' || t.kind == 'xfer') && t.env == e.id && acc(t.acct)?.bud !== false) s -= t.amt; }
   return [f, s]; };
-const toAssign = () => r2(sum(S.accounts, budg) - sum(envs(), e => { const [f, s] = fl(e, all); return f - s; }));
+const toAssign = () => r2(sum(S.accounts, budg) - sum(envs(), e => { const [f, s] = fl(e, all); return f - s; }) - sum(heldTx(), t => t.hold));
 function split(a) {
   const m = new Map(), L = envs(); let left = a;
   for (const e of L) if (e.fixed > 0 && left > 0) { const x = r2(Math.min(left, e.fixed)); m.set(e.id, x); left = r2(left - x); }
@@ -119,9 +122,10 @@ function plan(a, from) {
   const rows = [...got].filter(([, x]) => x > 0), mv = rows.filter(([k]) => k[0] != 'e'), en = rows.filter(([k]) => k[0] == 'e').map(([k, x]) => [k.slice(2), x]);
   return { ch, mv, en, left: r2(a - sum(ch, x => x[1]) - sum(mv, x => x[1]) - sum(en, x => x[1])) };
 }
-const addInc = (a, d, acct, note, sp, env) => {
+const addInc = (a, d, acct, note, sp, env, hold) => {
   const bud = acc(acct)?.bud !== false, p = sp && bud && !env ? plan(a, acct) : null, n0 = S.tx.length, gid = rid();
-  S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, env: env || null, alloc: !bud ? [] : env ? [[env, a]] : p ? p.en : [] });
+  const rel = relOf(d), hd = bud && !env && (hold ?? !!S.ahead) && rel > today(), out = p ? sum(p.ch, x => x[1]) + sum(p.mv, x => x[1]) : 0;
+  S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, env: env || null, alloc: !bud ? [] : env ? [[env, a]] : p && !hd ? p.en : [], ...(hd ? { hold: r2(a - out), rel } : {}) });
   if (p) { p.ch.forEach(([c, x]) => S.tx.push({ id: rid(), date: d, acct, kind: 'spend', env: null, amt: -x, note: c.name || 'Charity', char: 1 })); p.mv.forEach(([h, x]) => xfer2('a:' + acct, h, x, d, 'Paycheck split')); }
   if (S.tx.length > n0 + 1) S.tx.slice(n0).forEach(t => t.gid = gid);
 };
@@ -170,12 +174,16 @@ const dueV = () => due().length ? `<section class="card due"><div class="ch"><h2
 const goalNeed = (e, av) => { if (!e.by || !(e.target > 0) || av >= e.target) return ''; const n = new Date(), b = dt(e.by), m = Math.max(1, (b.getFullYear() - n.getFullYear()) * 12 + b.getMonth() - n.getMonth());
   return `<small>${$$(Math.ceil((e.target - av) / m))}/mo by ${fd(e.by)}</small>`; };
 
+const heldV = () => { const L = heldTx(); if (!L.length) return '';
+  const rels = [...new Set(L.map(t => t.rel))].sort(), title = rels.length == 1 ? 'Held for ' + new Date(rels[0] + 'T12:00:00').toLocaleString('en-US', { month: 'long' }) : 'Held for later';
+  return `<section class="card held"><div class="ch"><h2>${title}</h2><b>${$$(sum(L, t => t.hold))}</b></div>${L.map(t => `<div class="row2"><div class="l"><strong>${esc(t.note || 'Deposit')}</strong><small>${fd(t.date)} · releases ${fd(t.rel)}</small></div><b>${$$(t.hold)}</b><button class="gh sm" data-a="release" data-i="${t.id}">Release</button></div>`).join('')}</section>`; };
 const budgetV = () => {
   const ta = toAssign(), inc = sum(S.tx.filter(t => t.kind == 'inc' && inMo(t)), t => t.amt), sp = -sum(S.tx.filter(t => t.kind == 'spend' && !t.char && inMo(t)), t => t.amt), mc = mdir ? mdir > 0 ? ' mnext' : ' mprev' : '';
   return `${head('Budget', mnav() + (editMode ? '<button class="pr sm dko" data-a="toggleEdit">Done</button>' : `<button class="icb dko" data-a="toggleEdit" aria-label="Reorder">${ic(PENCIL)}</button>`))}
   ${Math.abs(ta) < 0.005
     ? `<div class="hero slim"><div class="sl"><i class="ok">${ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</i><strong>All assigned</strong><button class="inf" data-a="info" aria-label="How To assign works">i</button></div><div class="acts"><button class="pr sm" data-a="pay">Add paycheck</button><button class="gh sm" data-a="assign">Assign</button></div></div>`
     : `<div class="hero"><span>To assign <button class="inf" data-a="info" aria-label="How To assign works">i</button></span><b class="${ta < 0 ? 'over' : ''}">${$$(ta)}</b><div class="acts"><button class="wh" data-a="pay">Add paycheck</button><button class="wh o" data-a="assign">Assign</button></div></div>`}
+  ${heldV()}
   <div class="mc${mc}${editMode ? ' editing' : ''}"><div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
   ${dueV()}
   ${S.cats.map((c, ci) => `<section class="card cat" data-cid="${c.id}" style="--c:${cc(c, ci)}"><div class="ch">${editMode ? GRIP('cat') : ''}<h2>${esc(c.name)}</h2><button class="ed" data-a="editCat" data-i="${c.id}">Edit</button></div>
@@ -197,7 +205,7 @@ const txV = () => {
   sel = sel == 'all' || acc(sel) || S.goals.find(g => g.id == sel) ? sel : S.def;
   const bm = runBal(), ix = Object.fromEntries(S.tx.map((t, i) => [t.id, i]));
   const ttl = t => t.note || (t.kind == 'inc' ? 'Deposit' : envName(t.env));
-  const envc = t => t.int ? 'Interest' : t.kind == 'spend' ? (t.char ? 'Charity' : envName(t.env)) : t.kind == 'inc' ? (t.env ? envName(t.env) : (t.alloc || []).length ? 'Split' : 'Unassigned') : (t.env ? envName(t.env) : 'Transfer');
+  const envc = t => t.int ? 'Interest' : t.hold && t.rel ? (t.rel > today() ? 'Held ' + new Date(t.rel + 'T12:00:00').toLocaleString('en-US', { month: 'short' }) : 'Released') : t.kind == 'spend' ? (t.char ? 'Charity' : envName(t.env)) : t.kind == 'inc' ? (t.env ? envName(t.env) : (t.alloc || []).length ? 'Split' : 'Unassigned') : (t.env ? envName(t.env) : 'Transfer');
   const K = { date: t => t.date + String(ix[t.id]).padStart(7, '0'), desc: t => ttl(t).toLowerCase(), env: t => envc(t).toLowerCase(), amt: t => t.amt, bal: t => bm[t.id] };
   const rows = S.tx.filter(t => t.kind != 'move' && (sel == 'all' || t.acct == sel || t.goal == sel)).sort((a, b) => { const x = K[txSort.k](a), y = K[txSort.k](b); return (x < y ? -1 : x > y ? 1 : 0) * txSort.d; });
   const on = k => S.cols?.[k] !== false, ORDC = ['date', 'desc', 'env', 'amt', 'bal'], vis = ORDC.filter(on), W = { date: '48px', desc: 'minmax(0,1fr)', env: '84px', amt: '78px', bal: '84px' };
@@ -207,7 +215,7 @@ const txV = () => {
   return `${head('Transactions', '<button class="pr dko" data-a="addTx">Add transaction</button>')}
   <div class="chips"><button data-a="pick" data-i="all" class="${sel == 'all' ? 'on' : ''}">All</button>${[...S.accounts, ...S.goals].map(a => `<button data-a="pick" data-i="${a.id}" class="${a.id == sel ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>
   <section class="card tbl" data-hide="${hide}" style="--cols:${cols}"><div class="trow th">${th('date', 'Date')}${th('desc', 'Description')}${th('env', 'Envelope')}${th('amt', 'Amount')}${th('bal', 'Balance')}</div>
-  ${rows.length ? rows.map((t, i) => `<div class="trow${i % 2 ? ' alt' : ''}" data-a="${t.kind == 'xfer' ? 'delTx' : 'editTx'}" data-i="${t.id}"><span class="c-date">${+t.date.slice(5, 7)}/${+t.date.slice(8)}</span><span class="d c-desc"><b>${esc(ttl(t))}</b>${sel == 'all' ? `<small>${esc(holder(t))}</small>` : ''}</span><span class="e c-env">${esc(envc(t))}</span><span class="c-amt ${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${$$(t.amt)}</span><span class="c-bal">${$$(bm[t.id])}</span></div>`).join('')
+  ${rows.length ? rows.map((t, i) => `<div class="trow${i % 2 ? ' alt' : ''}" data-a="${t.kind == 'xfer' ? 'delTx' : 'editTx'}" data-i="${t.id}"><span class="c-date">${+t.date.slice(5, 7)}/${+t.date.slice(8)}</span><span class="d c-desc"><b>${esc(ttl(t))}</b>${sel == 'all' || t.hold ? `<small>${[sel == 'all' ? esc(holder(t)) : '', t.hold ? (t.rel > today() ? 'Held until ' : 'Released ') + fd(t.rel) : ''].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="e c-env">${esc(envc(t))}</span><span class="c-amt ${t.amt > 0 ? 'pos' : t.amt < 0 ? 'neg' : ''}">${$$(t.amt)}</span><span class="c-bal">${$$(bm[t.id])}</span></div>`).join('')
   : '<div class="empty">Nothing here yet. Tap + to add your first transaction.</div>'}</section>`;
 };
 
@@ -249,6 +257,7 @@ const HELP = [
   ['Every paycheck', '<ol><li>Tap + and set the type to Deposit, or use Add paycheck on Budget.</li><li>Enter the amount. The preview shows where every dollar goes.</li><li>Save. It lands in Transactions and your envelopes fill automatically.</li></ol>'],
   ['First of the month', 'Open Budget. If To assign shows money, tap Assign money, then Fill from my plan, and save. That\'s the whole setup. Unspent envelope money rolls over on its own.'],
   ['What is To assign?', 'It is money in your budgeted accounts that is not in an envelope yet. Tap the i next to it to see the math. You do not have to budget everything: in Accounts, turn off Include in budget for an account, or keep some of its money aside.'],
+  ['Month ahead', 'Turn on Budget a month ahead in Settings and new paychecks are held until the 1st of next month instead of becoming assignable right away. They show in a Held card on Budget, and on the 1st they move into To assign by themselves. Tap Release to free one early, or turn off Hold for next month on a single deposit.'],
   ['Charity and transfers', 'In Paycheck plan, Charity comes off the top of each paycheck, like tithing, and never touches your budget. Accounts and goals can get a share too, and those become transfers in Transactions so you can copy them in your bank app. Envelope shares stay out of Transactions.'],
   ['Interest', 'Turn on Earns interest in an account or goal and Tally adds the previous month\'s interest on the 1st. It is a deposit you can tap and edit if your bank\'s number differs.'],
   ['How the split works', 'Fixed amounts fill first, top to bottom. Whatever is left is divided by the percentages. Example: a $400 check with Rent fixed at $150, Groceries 50% and Fun 50% gives Rent $150, Groceries $125, Fun $125. If a check is too small for every fixed amount, the top ones fill first.'],
@@ -265,6 +274,7 @@ const setV = () => `${head('Settings')}
   <div class="fs"><span>Mode</span><div class="seg b" data-id="theme" data-k="${S.theme == 'dark' ? 1 : 0}" style="--n:2;--k:${S.theme == 'dark' ? 1 : 0}"><button class="${S.theme == 'light' ? 'on' : ''}" data-a="setTheme" data-v="light">Light</button><button class="${S.theme == 'dark' ? 'on' : ''}" data-a="setTheme" data-v="dark">Dark</button></div></div>
   <div class="fs"><span>Accent color</span><div class="sws">${ACCENTS.map(([h, n]) => `<button class="sw ${S.accent == h ? 'on' : ''}" style="background:${h}" data-a="setAcc" data-v="${h}" aria-label="${n}"></button>`).join('')}<label class="sw cu" aria-label="Custom color"><input type="color" value="${S.accent}" data-acc></label></div></div>
   <div class="fs" style="margin-bottom:12px"><span>Background</span><div class="seg b" data-id="bg" data-k="${S.bgs == 'plain' ? 1 : 0}" style="--n:2;--k:${S.bgs == 'plain' ? 1 : 0}"><button class="${S.bgs == 'tint' ? 'on' : ''}" data-a="setBg" data-v="tint">Tinted</button><button class="${S.bgs == 'plain' ? 'on' : ''}" data-a="setBg" data-v="plain">Plain</button></div></div></section>
+  <section class="card"><div class="ch"><h2>Budgeting</h2></div><label class="tg"><span>Budget a month ahead</span><input type="checkbox" data-set="ahead"${S.ahead ? ' checked' : ''}><i></i></label><p class="hint" style="margin:6px 0 12px">New paychecks are held until the 1st of next month, then move into To assign.</p></section>
   <section class="card mob"><div class="ch"><h2>Transaction columns</h2></div>${[['date', 'Date'], ['desc', 'Description'], ['env', 'Envelope'], ['amt', 'Amount'], ['bal', 'Balance']].map(([k, l]) => `<label class="ck"><input type="checkbox" data-col="${k}"${S.cols?.[k] !== false ? ' checked' : ''}><i></i><span>${l}</span></label>`).join('')}</section>
   <section class="card"><div class="row2 acct" data-a="nav" data-v="plan"><div class="l"><strong>Paycheck plan</strong></div><span class="mut">›</span></div>
   <div class="row2 acct" data-a="nav" data-v="help"><div class="l"><strong>Help and guide</strong></div><span class="mut">›</span></div>
@@ -273,10 +283,10 @@ const setV = () => `${head('Settings')}
   <section class="card"><div class="row2"><div class="l"><strong>Signed in as</strong><small>${esc(user.email)}</small></div></div>
   <div class="row2 acct" data-a="out"><div class="l"><strong>Sign out</strong></div></div></section>`;
 
-const pvH = (a, sp, from) => {
-  const p = sp ? plan(a, from || S.def) : { ch: [], mv: [], en: [], left: a };
+const pvH = (a, sp, from, hd) => {
+  const p = sp ? plan(a, from || S.def) : { ch: [], mv: [], en: [], left: a }, out = sum(p.ch, x => x[1]) + sum(p.mv, x => x[1]);
   const g = (t, rows) => rows.length ? `<h5>${t}</h5>` + rows.map(([n, x]) => `<div><span>${esc(n)}</span><b>${$$(x)}</b></div>`).join('') : '';
-  return `<div class="pv">${g('Charity', p.ch.map(([c, x]) => [c.name || 'Charity', x]))}${g('Transfers', p.mv.map(([h, x]) => [hName(h), x]))}${g('Envelopes', p.en.map(([i, x]) => [envName(i), x]))}<div class="t"><span>To assign</span><b>${$$(p.left)}</b></div></div>`; };
+  return `<div class="pv">${g('Charity', p.ch.map(([c, x]) => [c.name || 'Charity', x]))}${g('Transfers', p.mv.map(([h, x]) => [hName(h), x]))}${hd ? '' : g('Envelopes', p.en.map(([i, x]) => [envName(i), x]))}${hd ? `<div class="t"><span>Held until ${fd(relOf(hd))}</span><b>${$$(r2(a - out))}</b></div>` : `<div class="t"><span>To assign</span><b>${$$(p.left)}</b></div>`}</div>`; };
 
 const onboard = () => {
   const dots = `<div class="dots">${[0, 1, 2].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>`;
@@ -352,6 +362,7 @@ const addRecFn = v => { if (v.kind == 'xfer' && v.from == v.to) return alert('Pi
 
 const acts = {
   noop: () => {},
+  release: d => { const t = S.tx.find(x => x.id == d.i); if (t) t.rel = today(); save(); render(); },
   sgPick: d => { const x = sgList[+d.i], f = $('#mf'); if (!x || !f) return; f.note.value = x.note;
     if (f.k.value == 'spend' && x.env && [...f.env.options].some(o => o.value == x.env)) f.env.value = x.env;
     if (f.k.value == 'inc' && x.env && f.denv && [...f.denv.options].some(o => o.value == x.env)) { f.denv.value = x.env; const r = f.querySelector('input[name=dst][value=env]'); if (r) { r.checked = true; r.closest('.seg')?.style.setProperty('--k', 1); } }
@@ -420,9 +431,9 @@ const acts = {
 
   pay: (o = {}) => acts.addTx({ ...o, note: o.note || 'Paycheck', k: 'inc' }),
   xfer: () => acts.addTx({ k: 'xfer' }),
-  info: () => { const env = r2(sum(envs(), e => { const [f, x] = fl(e, all); return f - x; }));
+  info: () => { const env = r2(sum(envs(), e => { const [f, x] = fl(e, all); return f - x; })), hl = sum(heldTx(), t => t.hold);
     modal = { title: 'How To assign works', sheet: 1, info: 1, fn: () => {}, fields: [{ t: 'html', h: `<p>To assign is money in your budgeted accounts that isn't in an envelope yet.</p>
-    <div class="pv">${S.accounts.map(a => `<div><span>${esc(a.name)}${a.bud === false ? ' (not in budget)' : a.keep > 0 ? ' (keeping ' + $$(a.keep) + ' aside)' : ''}</span><b>${$$(budg(a))}</b></div>`).join('')}<div><span>In envelopes</span><b>-${$$(env)}</b></div><div class="t"><span>To assign</span><b>${$$(toAssign())}</b></div></div>
+    <div class="pv">${S.accounts.map(a => `<div><span>${esc(a.name)}${a.bud === false ? ' (not in budget)' : a.keep > 0 ? ' (keeping ' + $$(a.keep) + ' aside)' : ''}</span><b>${$$(budg(a))}</b></div>`).join('')}<div><span>In envelopes</span><b>-${$$(env)}</b></div>${hl ? `<div><span>Held for next month</span><b>-${$$(hl)}</b></div>` : ''}<div class="t"><span>To assign</span><b>${$$(toAssign())}</b></div></div>
     <p>You don't have to budget everything. In Accounts, turn off Include in budget, or keep some money aside, and it won't count here.</p>` }] }; render(); },
   moveEnv: d => { const eo = [['', 'To assign'], ...envO().slice(1)]; form('Move money', [{ n: 'amt', l: 'Amount', t: 'amount' }, { n: 'ef', l: 'From', t: 'select', o: eo, v: d.i },
     { n: 'et', l: 'To', t: 'select', o: eo, v: envs().find(x => x.id != d.i)?.id || '' }, { n: 'date', l: 'Date', t: 'date', v: today() }],
@@ -437,22 +448,26 @@ const acts = {
     { n: 'xenv', l: 'Take from envelope (optional)', t: 'select', o: [['', 'None'], ...envO().slice(1)], c: 'k_xfer' },
     { n: 'date', l: 'Date', t: 'date', v: o.date || today() },
     { n: 'dst', l: 'Put it in', t: 'seg', o: [['plan', 'My plan'], ['env', 'An envelope'], ['none', 'To assign']], v: o.dst || (has ? 'plan' : 'none'), c: 'k_inc' },
-    { n: 'denv', l: 'Envelope', t: 'select', o: envO().slice(1), c: 'k_inc d_env' }, { t: 'html', h: '<div id="pv" class="k_inc"></div>' }],
+    { n: 'denv', l: 'Envelope', t: 'select', o: envO().slice(1), c: 'k_inc d_env' },
+    ...(S.ahead ? [{ n: 'hold', l: 'Hold for next month', t: 'toggle', v: 1, c: 'k_inc d_hold' }] : []), { t: 'html', h: '<div id="pv" class="k_inc"></div>' }],
     v => { const a = r2(Math.abs(+v.amt));
-      if (v.k == 'inc') addInc(a, v.date, v.acct, v.note || 'Deposit', v.dst == 'plan', v.dst == 'env' ? v.denv : null);
+      if (v.k == 'inc') addInc(a, v.date, v.acct, v.note || 'Deposit', v.dst == 'plan', v.dst == 'env' ? v.denv : null, S.ahead ? v.hold == 'y' : undefined);
       else if (v.k == 'xfer') { if (v.from == v.to) alert('Pick two different places.'); else xfer2(v.from, v.to, a, v.date, v.note, v.xenv); }
       else S.tx.push({ id: rid(), date: v.date, acct: v.acct, kind: 'spend', env: v.env || null, amt: -a, note: v.note });
       o.after?.(); }, null,
     f => { const k = f.k.value, a = +f.amt.value || 0;
       f.querySelectorAll('[class*=k_]').forEach(x => x.hidden = !x.classList.contains('k_' + k));
       f.querySelectorAll('.d_env').forEach(x => x.hidden = !(k == 'inc' && f.dst.value == 'env'));
-      $('#pv').innerHTML = k == 'inc' && a > 0 && f.dst.value == 'plan' ? pvH(a, true, f.acct.value) : ''; }); },
-  editTx: d => { const t = S.tx.find(t => t.id == d.i), sp = t.kind == 'spend', one = !sp && !t.gid && (t.env || !(t.alloc || []).length);
+      f.querySelectorAll('.d_hold').forEach(x => x.hidden = !(k == 'inc' && f.dst.value != 'env'));
+      const dst = f.dst.value, hd = f.hold?.checked && k == 'inc' && dst != 'env' && f.date.value && acc(f.acct.value)?.bud !== false && relOf(f.date.value) > today() ? f.date.value : null;
+      $('#pv').innerHTML = k == 'inc' && a > 0 && (dst == 'plan' || hd) ? pvH(a, dst == 'plan', f.acct.value, hd) : ''; }); },
+  editTx: d => { const t = S.tx.find(t => t.id == d.i), sp = t.kind == 'spend', one = !sp && !t.gid && !t.hold && (t.env || !(t.alloc || []).length), held = t.hold && t.rel > today();
     form(sp ? 'Edit debit' : 'Edit deposit', [
     ...(sp || one ? [{ n: 'amt', l: 'Amount', t: 'amount', v: Math.abs(t.amt) }] : []),
     ...(sp ? [{ n: 'env', l: 'Envelope', t: 'select', o: envO(), v: t.env || '' }] : one ? [{ n: 'env', l: 'Envelope', t: 'select', o: [['', 'To assign'], ...envO().slice(1)], v: t.env || '' }] : []),
-    ...(t.goal || (t.gid && !sp) ? [] : [{ n: 'acct', l: 'Account', t: 'select', o: accO(), v: t.acct }]), { n: 'date', l: 'Date', t: 'date', v: t.date }, { n: 'note', l: 'Note', opt: 1, v: t.note }],
+    ...(t.goal || (t.gid && !sp) ? [] : [{ n: 'acct', l: 'Account', t: 'select', o: accO(), v: t.acct }]), { n: 'date', l: 'Date', t: 'date', v: t.date }, { n: 'note', l: 'Note', opt: 1, v: t.note }, ...(held ? [{ n: 'hold', l: 'Hold for next month', t: 'toggle', v: 1 }] : [])],
     v => { Object.assign(t, { date: v.date, note: v.note }); if (v.acct) t.acct = v.acct;
+      if (held) t.rel = v.hold == 'y' && relOf(v.date) > today() ? relOf(v.date) : today();
       if (sp) { t.amt = -Math.abs(+v.amt); t.env = v.env || null; }
       else if (one) { t.amt = Math.abs(+v.amt); t.env = v.env || null; t.alloc = t.acct && v.env && acc(t.acct)?.bud !== false ? [[v.env, t.amt]] : []; } },
     () => S.tx = S.tx.filter(x => x != t && !(t.kind == 'inc' && t.gid && x.gid == t.gid))); },
@@ -495,7 +510,7 @@ document.addEventListener('input', e => { const t = e.target;
   if (modal?.live && t.form) modal.live(t.form); });
 document.addEventListener('input', e => { if (e.target.classList?.contains('mny')) e.target.value = fmtC(e.target.value); }, true);
 document.addEventListener('change', e => { const d = e.target.dataset, v = Math.max(0, +e.target.value || 0);
-  if (d.acc !== undefined) S.accent = e.target.value; else if (d.fx) findEnv(d.fx)[1].fixed = v; else if (d.pc) findEnv(d.pc)[1].pct = v; else if (d.sample !== undefined) S.sample = v; else if (d.pf) { const [k, id, fld_] = d.pf.split(':'), o = k == 'a' ? acc(id) : k == 'g' ? S.goals.find(g => g.id == id) : S.charity.find(c => c.id == id); if (o) o[fld_] = v; } else if (d.col) { S.cols ||= {}; S.cols[d.col] = e.target.checked; if (!['date', 'desc', 'env', 'amt', 'bal'].some(k => S.cols[k] !== false)) S.cols[d.col] = true; } else return;
+  if (d.set) { S[d.set] = e.target.checked; save(); return; } if (d.acc !== undefined) S.accent = e.target.value; else if (d.fx) findEnv(d.fx)[1].fixed = v; else if (d.pc) findEnv(d.pc)[1].pct = v; else if (d.sample !== undefined) S.sample = v; else if (d.pf) { const [k, id, fld_] = d.pf.split(':'), o = k == 'a' ? acc(id) : k == 'g' ? S.goals.find(g => g.id == id) : S.charity.find(c => c.id == id); if (o) o[fld_] = v; } else if (d.col) { S.cols ||= {}; S.cols[d.col] = e.target.checked; if (!['date', 'desc', 'env', 'amt', 'bal'].some(k => S.cols[k] !== false)) S.cols[d.col] = true; } else return;
   save(); render(); });
 document.addEventListener('submit', async e => {
   e.preventDefault();
