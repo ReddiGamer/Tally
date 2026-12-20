@@ -379,4 +379,10 @@ h1{font-size:26px}
 .th2 .sb input,.th2 .sb input:focus,.th2 .sb input:focus-visible{outline:none;box-shadow:none}
 .th2.so .sb:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 20%,transparent)}
 .th2 .sb input::-webkit-search-decoration,.th2 .sb input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+.ckc{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px;font-weight:600;color:var(--ink);cursor:pointer;padding:4px 0}
+.ckc input{position:absolute;opacity:0;pointer-events:none}
+.ckc i{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;color:transparent;flex:none;transition:background .2s cubic-bezier(.4,0,.2,1),border-color .2s,color .2s}
+.ckc i svg{width:18px;height:18px;stroke-width:3}
+.ckc input:checked+i{background:var(--pos);border-color:var(--pos);color:#fff}
+.ckc input:focus-visible+i{outline:2px solid var(--acc);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

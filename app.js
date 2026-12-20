@@ -202,6 +202,7 @@ const selA = () => sel && sel != 'all' && acc(sel) ? sel : S.def;
 /* ---------- views ---------- */
 const fld = f => f.c ? `<div class="${f.c}">${fld0(f)}</div>` : fld0(f);
 const fld0 = f => f.t == 'html' ? f.h
+  : f.t == 'check' ? `<label class="ckc"><span>${f.l}</span><input type="checkbox" name="${f.n}" value="y"${f.v ? ' checked' : ''}><i>${ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</i></label>`
   : f.t == 'toggle' ? `<label class="tg"><span>${f.l}</span><input type="checkbox" name="${f.n}" value="y"${f.v ? ' checked' : ''}><i></i></label>`
   : f.t == 'seg' ? `<div class="fs"><span>${f.l}</span><div class="seg" style="--n:${f.o.length};--k:${Math.max(0, f.o.findIndex(([v]) => v == f.v))}">${f.o.map(([v, l]) => `<label><input type="radio" name="${f.n}" value="${v}"${v == f.v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div></div>`
   : f.t == 'amount' ? `<label class="amt">${f.l}<div><i>$</i><input class="mny" name="${f.n}" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(f.v)}" ${f.opt ? '' : 'required'}></div></label>`
@@ -515,10 +516,10 @@ const acts = {
     form('Edit transfer', [{ n: 'amt', l: 'Amount', t: 'amount', v: Math.abs(a.amt) }, { n: 'from', l: 'From', t: 'select', o: h, v: hk(a) }, { n: 'to', l: 'To', t: 'select', o: h, v: hk(b) },
       { n: 'date', l: 'Date', t: 'date', v: a.date }, { n: 'note', l: 'Name', opt: 1, v: auto ? '' : a.note, at: 'placeholder="Automatic" autocomplete="off"' },
       { n: 'xenv', l: 'Take from envelope (optional)', t: 'select', o: [['', 'None'], ...envO().slice(1)], v: a.env || '' },
-      { n: 'bank', l: 'Still to do at my bank', t: 'toggle', v: !!a.todo }],
+      { n: 'bdone', l: 'Already done at my bank', t: 'check', v: !a.todo }],
       v => { if (v.from == v.to) return alert('Pick two different places.');
         const m = r2(Math.abs(+v.amt)), label = (v.note || '').trim() || hT(v.to);
-        const set = (x, hh, amt, n) => { delete x.acct; delete x.goal; x[hh[0] == 'a' ? 'acct' : 'goal'] = hh.slice(2); Object.assign(x, { amt, date: v.date, note: label || n, todo: v.bank == 'y' ? 1 : 0 }); };
+        const set = (x, hh, amt, n) => { delete x.acct; delete x.goal; x[hh[0] == 'a' ? 'acct' : 'goal'] = hh.slice(2); Object.assign(x, { amt, date: v.date, note: label || n, todo: v.bdone == 'y' ? 0 : 1 }); };
         set(a, v.from, -m, 'Transfer to ' + hName(v.to)); set(b, v.to, m, 'Transfer from ' + hName(v.from));
         delete a.env; if (v.xenv && v.from[0] == 'a' && (v.to[0] == 'g' || acc(v.to.slice(2))?.bud === false)) a.env = v.xenv; },
       () => S.tx = S.tx.filter(x => !sd.includes(x))); },
@@ -640,14 +641,14 @@ const acts = {
     { n: 'acct', l: 'Account', t: 'select', o: accO(), v: o.acct || selA(), c: 'k_spend k_inc' },
     { n: 'from', l: 'From', t: 'select', o: h, v: fr, c: 'k_xfer' }, { n: 'to', l: 'To', t: 'select', o: h, v: o.to || (h.find(x => x[0] != fr) || h[0])[0], c: 'k_xfer' },
     { n: 'xenv', l: 'Take from envelope (optional)', t: 'select', o: [['', 'None'], ...envO().slice(1)], c: 'k_xfer' },
-    { n: 'bank', l: 'Still to do at my bank', t: 'toggle', v: S.bankRemind !== false, c: 'k_xfer' },
+    { n: 'bdone', l: 'Already done at my bank', t: 'check', v: S.bankRemind === false, c: 'k_xfer' },
     { n: 'date', l: 'Date', t: 'date', v: o.date || today() },
     { n: 'dst', l: 'Put it in', t: 'seg', o: [['plan', 'My plan'], ['env', 'An envelope'], ['none', 'To assign']], v: o.dst || (has ? 'plan' : 'none'), c: 'k_inc' },
     { n: 'denv', l: 'Envelope', t: 'select', o: envO().slice(1), c: 'k_inc d_env' },
     ...(S.ahead ? [{ n: 'hold', l: 'Hold for next month', t: 'toggle', v: 1, c: 'k_inc d_hold' }] : []), { t: 'html', h: '<div id="pv" class="k_inc"></div>' }],
     v => { const a = r2(Math.abs(+v.amt));
       if (v.k == 'inc') addInc(a, v.date, v.acct, v.note || 'Deposit', v.dst == 'plan', v.dst == 'env' ? v.denv : null, S.ahead ? v.hold == 'y' : undefined);
-      else if (v.k == 'xfer') { if (v.from == v.to) alert('Pick two different places.'); else xfer2(v.from, v.to, a, v.date, v.note, v.xenv, v.bank == 'y' ? { todo: 1 } : {}); }
+      else if (v.k == 'xfer') { if (v.from == v.to) alert('Pick two different places.'); else xfer2(v.from, v.to, a, v.date, v.note, v.xenv, v.bdone == 'y' ? {} : { todo: 1 }); }
       else S.tx.push({ id: rid(), date: v.date, acct: v.acct, kind: 'spend', env: v.env || null, amt: -a, note: v.note });
       o.after?.(); }, null,
     f => { const k = f.k.value, a = +f.amt.value || 0;
