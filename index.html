@@ -7,11 +7,29 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Tally">
 <title>Tally</title>
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link id="fav" rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAHaklEQVR42u2bS2yU1xXHf+feO5/HHs8Y7IpsMK2Eq8SBUqlAumm6AAFqikq7MFRRJVhUjVSRVqnUTbpAqMsuKqyoiyZSSNVY2FaqJkFqoc+oySISUhbhEVKnVA590MaMX9jz+O49XXwzxoAN4wfMjOnd2B4fjb7/uef87jnfvVdYbPSpZVg8wKNfu5T1WbtPgnxFQ9gBYRNoDjA0xgggk2BGxZhzavQ3dsqfufxG79TtWm4fsrD4IcvwQf/Y19/tilu7vivoYcRuFrGoltEQgwYaaohBjEMkhaoH9R8p8oqbHfvZB7/+4lhV0z0coMIxhOMSPnvw8jex9icmldkY4htoXFDEBBRBkEWdV7+hKIqgaDDi0mJchlC+cRXvf/jXoUdPcUwNx1EQXcABN8X3HPrghInav6fxLMGXYgGLSKMJvoc7VBW8sZET10ooTfePDD72/dudIHPi+zAMi+85dOmkTXcejgtjsagaRAzNPFSDigSX7nK+cP2VkcHeIwkTCCCaiKuI33zw/Amb7jwcz35SFnBNLx5AxAi4ePaTsk13Ht588PwJhsXTlwBcqoTsOXShz0YdQ3FpqixoijU4FCm7KJvypYmDI4NbhulTK6Cy6en310U+uiTGblBf0jUx84ukg9hINPj/lGypd3Tgc+MGRCPvjtqWjkeCL/k1K76SDsGXvG3peCTy7iiIyuN959tLIhfFtWzUuKQIa9cBSR4EcZFoXLwaqT5uSqL7xLV2a1xc++IT6hmNiyqutbskus8pZr8xVlXQ5XyfNVXHgiD4oA1lt4gTVIzVgNnvRNihIRZYeqFjDEzOBFSTgkKBXJvh9mepl93dYKAhFhF2OJBuDTFLbWyMgamZwL4nsjy9Zz3WCEN/GufNtydob735MPWyu9fjJ5ql24HmUL/EsBcmZzx7d2Z5+flNc5/v2t6OM/DaWxN0ZCxAXexqSgf1gObMckIfIATlyFOdAJTKSqmsqMKRpzoxBlS1rna1poJbZp+BNTLnOmsr7aFAusUQuSpRH7ydGLBaOxyX5QARISgUS8p8FgMEheokCA/OTjVxxNSNQFgCHN2KllSp7Q3Lg7DzXpmYDnzjyx0c2r2uZjiuyAGNUd0mP7s6HKeOf5o9O7NLgmPTVX72NmxXf+/ekGLPziyq4INSiitw/Gon9i5wNM0kvFoAlcq6AJgT4SLJMi2Vz+ZDsylTQOSmcBT2PZGl9zNpVMHMUyYCtgJnVUi55H+vnslT9gm4WSAKGt4BcaxMzQR2faGdZw50sWt7dpEmL3lRbUxCzkt/L/DS6esM/iFPrs0suhy6ZoDbwLGbcJtbEuXO1UIMXLhS4OdvjHH6nUluFDwdGXv/lsEHBbfuDSlUk5rAmjtzHyA/7fnxy//m9bcnuDEbyGUs69rdPQsh01xwgxBuTeVqATR6rcQvfpvHWWF9LpnXWnoC10xwQys5vpAQI6xrt3NFUa3DNRvc3vtwlmyboWdjy62RUJlxa5fW27lmgttLb47xy7N5Tj6/iZ6NLQTVyi7d8odrJrgVioqzQjpavV0604xwC7p6z+nWKtzq5oBGgdsDd0Cjwe2+O6DR4XbfINgscFv1CLAmycfJmYDQ+HBbNQfMFw7wpW0ZnjnQxe4Gh9uqOKAa6gI8uS3Ddw58it3b25sCbit2gDEwPRPYszPLt/d38eTnM3PCmwFuK3LA/K2vkz/adIdwKwncZN6WqlbyvQq3rg7L+pzl+mRcF7iteBWobjepQimeR3VNxJtFNtUaBW6rsgyaCgAhEe0DmEqp+96Hs4xcLd4S/vPh1izjrg549WweIxA5wZgkAi5cKfBc/z/Y+4OPuDxarKzfzSO4Jgb4oOTaDKffmeSou8q39q5HRPjVW+MM/XGcYrnx4bbiVSAotLcaXvvzBK//ZQIQynEg22ZpSydw8zWel641QFbbbsV1QFDoyNi5bSVJJ29Z41iT1EgtHAEyjwf1sFvVXsAHTcivN+EmkvydHEhI4Fi1K8dK2evccfJ62C3RAcsPqIGzeaQCyZQTjMDA7/L4wC2Hy+tlV0sy2c6tR59DbJolnJJThXQknP9bgSv/KtGZs/xzLOanQ//l1O/zc/vx9bKr7QWGBXRSeg5deF9seqv6Ylhqe2wk6RWcpQJJJZcxd8RUvezuhjexLUZ94bxT5Zwxbov6gi4VI3dCcuFNyHrZ3S2GxTgNMeeMEE5r8IIur01bCJKNZLdIzy4avAjhtIlUzmg8+7G4FkFpsJtQ92EoQVyLaDz7caRyxlwc3jqNyIvGZUQb7irY/dCvwbiMIPLixeGt0wZUSjZ+wRcnrhkbWXQNO0E1GBtZX5y4VrLxC6Bi6MOMDmzLg3/WuFZRMX7N6hfjjWsV8M+ODmzL04cxyQUitSODW4bj4ni/S3emVLW89iZfyy7dmYqL4/3V+0IMi///tblKWaQMEzimZmSw94gv5PttlHNiI6Oq8RJPIDfMlKtqLDYyNso5X8j3jwz2HuGYmqr4BRqoh/rq7Lzx8F6enu+Eh+P6/P8AXUs1BD8DWx4AAAAASUVORK5CYII=">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
+<script>
+/* Favicon safety net: if the icon above can't be shown for any reason, use an emoji instead. */
+(function () {
+  var link = document.getElementById('fav');
+  function emoji() {
+    var svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text x='50' y='54' font-size='84' text-anchor='middle' dominant-baseline='middle'>\ud83d\udcb0</text></svg>";
+    var l = document.createElement('link'); l.id = 'fav'; l.rel = 'icon'; l.type = 'image/svg+xml'; l.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    if (link && link.parentNode) link.parentNode.removeChild(link);
+    document.head.appendChild(l); link = l;
+  }
+  try {
+    var t = new Image();
+    t.onerror = emoji;
+    t.onload = function () { if (!t.naturalWidth) emoji(); };
+    t.src = link.href;
+  } catch (e) { emoji(); }
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body>
@@ -21,6 +39,6 @@ function showErr(m){document.getElementById('app').innerHTML='<pre style="paddin
 window.addEventListener('error',e=>showErr(e.message+'\n'+(e.filename||'')+':'+e.lineno));
 window.addEventListener('unhandledrejection',e=>showErr(String(e.reason&&e.reason.message||e.reason)));
 </script>
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>
