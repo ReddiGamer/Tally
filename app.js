@@ -36,8 +36,6 @@ const segPrev = {};
 const LOGO = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" style="fill:var(--acc)"/><g style="stroke:var(--on)" stroke-width="5.5" stroke-linecap="round" fill="none"><path d="M18 16v32M28 16v32M38 16v32M48 16v32"/><path d="M10 43L54 21"/></g></svg>';
 const mvTx = (from, to, m) => ({ id: rid(), date: today(), acct: S.def, kind: 'move', from, to, m, amt: 0 });
 const tnF = h => ({ n: 'tname', l: 'Name for incoming transfers', opt: 1, v: h?.tname || '', at: 'placeholder="e.g. Money Market Transfer" autocomplete="off"' });
-const bAutoF = g => ({ n: 'bauto', l: 'Bank moves money in automatically', t: 'toggle', v: g?.bankAuto });
-const autoBank = h => h[0] == 'g' && !!S.goals.find(g => g.id == h.slice(2))?.bankAuto;
 const pendN = id => S.tx.filter(t => t.todo && (t.acct == id || t.goal == id)).length;
 const intFields = h => [{ n: 'iron', l: 'Earns interest', t: 'toggle', v: h?.int?.on }, { n: 'apy', l: 'Interest rate (APY %)', t: 'number', opt: 1, v: h?.int?.apy || '', c: 'ip' }];
 const intLive = f => f.querySelectorAll('.ip').forEach(x => x.hidden = !f.iron.checked);
@@ -167,7 +165,7 @@ const addInc = (a, d, acct, note, sp, env, hold) => {
   const bud = acc(acct)?.bud !== false, p = sp && bud && !env ? plan(a, acct) : null, n0 = S.tx.length, gid = rid(), bk = S.bankRemind !== false ? { todo: 1 } : {};
   const rel = relOf(d), hd = bud && !env && (hold ?? !!S.ahead) && rel > today(), out = p ? sum(p.ch, x => x[1]) + sum(p.mv, x => x[1]) : 0;
   S.tx.push({ id: rid(), date: d, acct, kind: 'inc', amt: a, note, env: env || null, alloc: !bud ? [] : env ? [[env, a]] : p && !hd ? p.en : [], ...(hd ? { hold: r2(a - out), rel, plan: p ? p.en : [] } : {}) });
-  if (p) { p.ch.forEach(([c, x]) => S.tx.push({ id: rid(), date: d, acct, kind: 'spend', env: null, amt: -x, note: c.name || 'Charity', char: 1, ...bk })); p.mv.forEach(([h, x]) => xfer2('a:' + acct, h, x, d, null, null, autoBank(h) ? {} : bk)); }
+  if (p) { p.ch.forEach(([c, x]) => S.tx.push({ id: rid(), date: d, acct, kind: 'spend', env: null, amt: -x, note: c.name || 'Charity', char: 1, ...bk })); p.mv.forEach(([h, x]) => xfer2('a:' + acct, h, x, d, null, null, bk)); }
   if (S.tx.length > n0 + 1) S.tx.slice(n0).forEach(t => t.gid = gid);
 };
 function intFor(h, ym) {
@@ -189,7 +187,7 @@ function runInt() { let ch = 0; const cur = today().slice(0, 7);
   return ch; }
 const due = () => S.rec.filter(r => r.next <= today()).sort((a, b) => a.next.localeCompare(b.next));
 const postSpend = (r, d) => S.tx.push({ id: rid(), date: d, acct: r.acct, kind: 'spend', env: r.env || null, amt: -r.amt, note: r.name });
-const doPost = r => r.kind == 'inc' ? addInc(r.amt, r.next, r.acct, r.name, true) : r.kind == 'xfer' ? xfer2(r.from, r.to, r.amt, r.next, hT(r.to) ? null : r.name, r.xenv, r.bank !== false && !autoBank(r.to) ? { todo: 1 } : {}) : postSpend(r, r.next);
+const doPost = r => r.kind == 'inc' ? addInc(r.amt, r.next, r.acct, r.name, true) : r.kind == 'xfer' ? xfer2(r.from, r.to, r.amt, r.next, hT(r.to) ? null : r.name, r.xenv, r.bank !== false ? { todo: 1 } : {}) : postSpend(r, r.next);
 function runRec() { let ch = 0;
   for (const r of S.rec) { let n = 0;
     while (r.auto && r.next <= today() && n++ < 24) { doPost(r); r.next = nxt(r); ch = 1; } }
@@ -332,7 +330,7 @@ const HELP = [
   ['Month ahead', 'Turn on Budget a month ahead in Settings and new paychecks are held until the 1st of next month instead of becoming assignable right away. They show in a Held card on Budget, and on the 1st they move into To assign by themselves. Tap Release to free one early, or turn off Hold for next month on a single deposit.'],
   ['Reconcile', 'Open an account, tap Reconcile with bank, and type the balance your bank shows. Tally shows the difference and can add a Balance adjustment so the two match. Do it whenever the numbers feel off.'],
   ['Backup and sync', 'Settings has Download backup and Restore from backup. If you edit on two devices, Tally refreshes when you come back to it, and asks before overwriting newer changes.'],
-  ['Do at your bank', 'Tally never moves real money. When your plan creates tithing or a transfer, a scheduled transfer posts, or you add a transfer yourself, it is marked Done at bank? in Transactions and counted in the amber strip. Make it in your bank app, then tap the pill or the circle to check it off. If your bank moves money into a goal by itself, turn on Bank moves money in automatically on that goal and Tally will leave those off the list.'],
+  ['Do at your bank', 'Tally never moves real money. When your plan creates tithing or a transfer, a scheduled transfer posts, or you add a transfer yourself, it is marked Done at bank? in Transactions and counted in the amber strip. Make it in your bank app, then tap the pill or the circle to check it off.'],
   ['Charity and transfers', 'In Paycheck plan, Charity comes off the top of each paycheck, like tithing, and never touches your budget. Accounts and goals can get a share too, and those become transfers in Transactions so you can copy them in your bank app. Envelope shares stay out of Transactions.'],
   ['Interest', 'Turn on Earns interest in an account or goal and Tally adds the previous month\'s interest on the 1st. It is a deposit you can tap and edit if your bank\'s number differs.'],
   ['How the split works', 'Fixed amounts fill first, top to bottom. Whatever is left is divided by the percentages. Example: a $400 check with Rent fixed at $150, Groceries 50% and Fun 50% gives Rent $150, Groceries $125, Fun $125. If a check is too small for every fixed amount, the top ones fill first.'],
@@ -609,12 +607,12 @@ const acts = {
   editCat: d => { const c = S.cats.find(c => c.id == d.i); form('Edit category', [{ n: 'name', l: 'Name', v: c.name }, { n: 'color', l: 'Color', t: 'select', o: PAL, v: cc(c, S.cats.indexOf(c)) },
     ],
     v => { c.name = v.name; c.color = v.color; }, () => S.cats = S.cats.filter(x => x != c)); },
-  addGoal: () => form('New goal', [{ n: 'name', l: 'Name' }, tnF(), bAutoF(), { n: 'start', l: 'Starting balance', t: 'amount', v: 0, opt: 1 }, { n: 'target', l: 'Goal amount (optional)', t: 'amount', opt: 1 }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1 }, ...intFields()],
-    v => { const g = { id: rid(), name: v.name, target: Math.abs(+v.target) || 0, start: +v.start || 0, by: v.by || '', fixed: 0, pct: 0, tname: (v.tname || '').trim(), bankAuto: v.bauto == 'y' }; intSave(g, v); S.goals.push(g); }, null, intLive),
+  addGoal: () => form('New goal', [{ n: 'name', l: 'Name' }, tnF(), { n: 'start', l: 'Starting balance', t: 'amount', v: 0, opt: 1 }, { n: 'target', l: 'Goal amount (optional)', t: 'amount', opt: 1 }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1 }, ...intFields()],
+    v => { const g = { id: rid(), name: v.name, target: Math.abs(+v.target) || 0, start: +v.start || 0, by: v.by || '', fixed: 0, pct: 0, tname: (v.tname || '').trim() }; intSave(g, v); S.goals.push(g); }, null, intLive),
   editGoal: d => { const g = S.goals.find(g => g.id == d.i); form('Edit goal', [{ n: 'name', l: 'Name', v: g.name },
-    { t: 'html', h: `<div class="gact"><button type="button" class="gh" data-a="goalIn" data-i="${g.id}">Add money</button><button type="button" class="gh" data-a="goalOut" data-i="${g.id}">Take out</button><button type="button" class="gh" data-a="goalRec" data-i="${g.id}">Schedule deposit</button><button type="button" class="gh" data-a="recon" data-k="g" data-i="${g.id}">Reconcile</button></div>` }, tnF(g), bAutoF(g),
+    { t: 'html', h: `<div class="gact"><button type="button" class="gh" data-a="goalIn" data-i="${g.id}">Add money</button><button type="button" class="gh" data-a="goalOut" data-i="${g.id}">Take out</button><button type="button" class="gh" data-a="goalRec" data-i="${g.id}">Schedule deposit</button><button type="button" class="gh" data-a="recon" data-k="g" data-i="${g.id}">Reconcile</button></div>` }, tnF(g),
     { n: 'target', l: 'Goal amount (optional)', t: 'amount', opt: 1, v: g.target || '' }, { n: 'by', l: 'Goal date (optional)', t: 'date', opt: 1, v: g.by || '' }, ...intFields(g)],
-    v => { g.name = v.name; g.target = Math.abs(+v.target) || 0; g.by = v.by || ''; g.tname = (v.tname || '').trim(); g.bankAuto = v.bauto == 'y'; intSave(g, v); },
+    v => { g.name = v.name; g.target = Math.abs(+v.target) || 0; g.by = v.by || ''; g.tname = (v.tname || '').trim(); intSave(g, v); },
     () => { const ts = S.tx.filter(t => t.goal == g.id).map(t => t.tid); S.tx = S.tx.filter(t => t.goal != g.id && !ts.includes(t.tid)); S.goals = S.goals.filter(x => x != g);
       S.rec = S.rec.filter(r => r.from != 'g:' + g.id && r.to != 'g:' + g.id); }, intLive); },
   goalIn: d => acts.addTx({ k: 'xfer', to: 'g:' + d.i }),
