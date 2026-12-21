@@ -539,3 +539,6 @@ h2{font-weight:700;letter-spacing:-.02em}
 .gprog{height:6px}.gprog u{background:linear-gradient(90deg,color-mix(in srgb,var(--acc) 70%,#fff),var(--acc))}
 .gtip{border-radius:10px;border-left:3px solid var(--acc);background:var(--tint)}
 .gs li::before{border-radius:8px;font-family:var(--fd)}
+
+/* amount field: one box only (the outer one) */
+.md .amt input,.md .amt input:focus,.md .amt input:focus-visible{background:none;border:0;border-radius:0;box-shadow:none;outline:0}
