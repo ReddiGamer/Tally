@@ -143,7 +143,9 @@ const fl = (e, p) => { let f = 0, s = 0;
     else if (t.kind == 'move') f += (t.to == e.id ? t.m : 0) - (t.from == e.id ? t.m : 0);
     else if ((t.kind == 'spend' || t.kind == 'xfer') && t.env == e.id && acc(t.acct)?.bud !== false) s -= t.amt; }
   return [f, s]; };
-const toAssign = () => r2(sum(S.accounts, budg) - sum(envs(), e => { const [f, s] = fl(e, all); return f - s; }) - sum(heldTx(), t => t.hold));
+const balP = e => e.roll === false ? (t => t.date.slice(0, 7) >= today().slice(0, 7)) : all;
+const eb = e => { const [f, s] = fl(e, balP(e)); return r2(f - s); };
+const toAssign = () => r2(sum(S.accounts, budg) - sum(envs(), eb) - sum(heldTx(), t => t.hold));
 function split(a) {
   const m = new Map(), L = envs(); let left = a;
   for (const e of L) if (e.fixed > 0 && left > 0) { const x = r2(Math.min(left, e.fixed)); m.set(e.id, x); left = r2(left - x); }
@@ -250,7 +252,7 @@ const budgetV = () => {
   <div class="mc${mc}${editMode ? ' editing' : ''}"><div class="mini"><div><span>Income</span><b>${$$(inc)}</b></div><div><span>Spent</span><b>${$$(sp)}</b></div></div>
   ${dueV()}
   ${S.cats.map((c, ci) => `<section class="card cat" data-cid="${c.id}" style="--c:${cc(c, ci)}"><div class="ch">${editMode ? GRIP('cat') : ''}<h2>${esc(c.name)}</h2><button class="ed" data-a="editCat" data-i="${c.id}">Edit</button></div>
-  ${c.envs.map(e => { const [f, s] = fl(e, inMo), [fa, sa] = fl(e, upTo), pool = fa - sa + s, av = r2(pool - s), p = pool > 0 ? Math.min(100, s / pool * 100) : s > 0 ? 100 : 0;
+  ${c.envs.map(e => { const [f, s] = fl(e, inMo), [fa, sa] = fl(e, e.roll === false ? inMo : upTo), pool = fa - sa + s, av = r2(pool - s), p = pool > 0 ? Math.min(100, s / pool * 100) : s > 0 ? 100 : 0;
     return `<div class="env" data-eid="${e.id}" data-a="editEnv" data-i="${e.id}">${editMode ? GRIP('env') : ''}<div class="en">${esc(e.name)}<div class="bar"><u class="${av < 0 ? 'over' : ''}" style="width:${p}%"></u></div>${av < 0 && !editMode ? `<button class="cov" data-a="cover" data-i="${e.id}">Cover ${$$(-av)}</button>` : ''}</div>
     <div class="ev"><b class="${av < 0 ? 'neg' : ''}">${$$(av)}</b>${s ? `<small>${$$(s)} spent</small>` : ''}</div></div>`; }).join('')}
   <button class="add" data-a="addEnv" data-i="${c.id}">+ Envelope</button></section>`).join('') || '<div class="empty">Add a category to start your budget.</div>'}
@@ -290,7 +292,6 @@ const txV = () => {
 };
 
 const planV = () => {
-  const gcol = i => PAL[i % PAL.length][0], gbar = () => `linear-gradient(90deg,${S.goals.map((g, i) => gcol(i)).join(',')})`;
   const D = [...S.accounts, ...S.goals, ...envs()], fx = r2(sum(D, e => e.fixed || 0) + sum(S.charity, c => c.fixed || 0)), pc = r2(sum(D, e => e.pct || 0)), cp = r2(sum(S.charity, c => c.pct || 0));
   const inp = (k, id, o, nm_) => `<input class="pl mny" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(o.fixed)}" data-pf="${k}:${id}:fixed" aria-label="Fixed amount for ${esc(nm_)}"><input class="pl" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0" value="${o.pct || ''}" data-pf="${k}:${id}:pct" aria-label="Percent for ${esc(nm_)}">`;
   const hd = (t, c2 = 'Rest %') => `<div class="ch"><h2>${t}</h2><span class="cols"><i>Fixed $</i><i>${c2}</i></span></div>`;
@@ -299,7 +300,7 @@ const planV = () => {
   <div class="mini" style="grid-template-columns:repeat(3,1fr)"><div><span>Charity</span><b>${cp}%</b></div><div><span>Fixed first</span><b>${$$(fx)}</b></div><div><span>Then split</span><b class="${pc > 100 ? 'neg' : ''}">${pc}%</b></div></div>
   <section class="card">${hd('Charity', '% of check')}${S.charity.map(c => `<div class="env"><div class="en" data-a="editChar" data-i="${c.id}">${esc(c.name)}</div>${inp('c', c.id, c, c.name)}</div>`).join('')}<button class="add" data-a="addChar">+ Charity</button></section>
   <section class="card">${hd('Accounts')}${S.accounts.map(a => `<div class="env"><div class="en">${esc(a.name)}</div>${inp('a', a.id, a, a.name)}</div>`).join('')}</section>
-  ${S.goals.length ? `<section class="card cat" style="--c:${gcol(0)}${S.goals.length > 1 ? `;--bar:${gbar()};--hl:${gbar()};--hlo:.55` : ''}">${hd('Goals')}${S.goals.map((g, i) => `<div class="env"><div class="en"><i class="gdot" style="--c:${gcol(i)}"></i>${esc(g.name)}</div>${inp('g', g.id, g, g.name)}</div>`).join('')}</section>` : ''}
+  ${S.goals.length ? `<section class="card">${hd('Goals')}${S.goals.map(g => `<div class="env"><div class="en">${esc(g.name)}</div>${inp('g', g.id, g, g.name)}</div>`).join('')}</section>` : ''}
   ${S.cats.map((c, ci) => `<section class="card cat" style="--c:${cc(c, ci)}">${hd(esc(c.name))}
   ${c.envs.map(e => `<div class="env"><div class="en">${esc(e.name)}</div>
   <input class="pl mny" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(e.fixed)}" data-fx="${e.id}" aria-label="Fixed amount for ${esc(e.name)}">
@@ -326,7 +327,7 @@ const goalV = () => `${head('Goals', '<button class="pr sm" data-a="addGoal">New
 const HELP = [
   ['Set up once', '<ol><li>Add your accounts with today\'s balances. The first one is your default.</li><li>Create envelopes for what you spend on.</li><li>Open Plan and decide how each paycheck should split.</li></ol>'],
   ['Every paycheck', '<ol><li>Tap + and set the type to Deposit, or use Add paycheck on Budget.</li><li>Enter the amount. The preview shows where every dollar goes.</li><li>Save. It lands in Transactions and your envelopes fill automatically.</li></ol>'],
-  ['First of the month', 'Open Budget. If To assign shows money, tap Assign money. Every amount starts back at $0.00 for the new month. Tap Use last month\'s amounts (or Fill from my plan), adjust anything to fit this month\'s income, and save. Unspent envelope money rolls over on its own.'],
+  ['First of the month', 'Open Budget. If To assign shows money, tap Assign money. Every amount starts back at $0.00 for the new month. Tap Use last month\'s amounts (or Fill from my plan), adjust anything to fit this month\'s income, and save. Envelopes with Rollover checked keep their leftover money; the rest reset to $0.00 on the 1st and the leftover returns to To assign. Change this by tapping an envelope.'],
   ['What is To assign?', 'It is money in your budgeted accounts that is not in an envelope yet. Tap the i next to it to see the math. You do not have to budget everything: in Accounts, turn off Include in budget for an account, or keep some of its money aside.'],
   ['Month ahead', 'Turn on Budget a month ahead in Settings and new paychecks are held until the 1st of next month instead of becoming assignable right away. They show in a Held card on Budget, and on the 1st they move into To assign by themselves. Tap Release to free one early, or turn off Hold for next month on a single deposit.'],
   ['Reconcile', 'Open an account, tap Reconcile with bank, and type the balance your bank shows. Tally shows the difference and can add a Balance adjustment so the two match. Do it whenever the numbers feel off.'],
@@ -546,8 +547,8 @@ const acts = {
         if (Math.abs(diff) >= 0.005) S.tx.push({ id: rid(), date: v.date, [isA ? 'acct' : 'goal']: h.id, kind: diff > 0 ? 'inc' : 'spend', amt: diff, note: 'Balance adjustment', env: null, alloc: [], adj: 1 }); }, null,
       f => { const diff = r2((f.neg.checked ? -1 : 1) * (+f.bank.value || 0) - cur);
         $('#rcd').innerHTML = `<span>Tally shows ${$$(cur)}</span><b class="${diff ? 'neg' : 'pos'}">${f.bank.value ? (diff ? (diff > 0 ? '+' : '') + $$(diff) : 'Matches') : ''}</b>`; }); },
-  cover: d => { const e = findEnv(d.i)[1], [f, x] = fl(e, all), need = r2(x - f), ta = toAssign();
-    const L = envs().filter(o => o.id != e.id).map(o => { const [a, b] = fl(o, all); return [o, r2(a - b)]; }).filter(([, b]) => b > 0).sort((a, b) => b[1] - a[1]);
+  cover: d => { const e = findEnv(d.i)[1], need = r2(-eb(e)), ta = toAssign();
+    const L = envs().filter(o => o.id != e.id).map(o => [o, eb(o)]).filter(([, b]) => b > 0).sort((a, b) => b[1] - a[1]);
     form('Cover ' + e.name, [{ n: 'amt', l: 'Amount', t: 'amount', v: need }, { n: 'from', l: 'Take from', t: 'select', o: [['', 'To assign (' + $$(Math.max(0, ta)) + ')'], ...L.map(([o, b]) => [o.id, o.name + ' (' + $$(b) + ')'])], v: ta >= need ? '' : (L[0]?.[0].id ?? '') }],
       v => S.tx.push(mvTx(v.from, e.id, r2(Math.abs(+v.amt))))); },
   okMenu: () => { modal = { title: 'All assigned', sheet: 1, menu: [['pay', 'Add paycheck'], ['assign', 'Assign money'], ['info', 'How To assign works']] }; render(); },
@@ -621,13 +622,14 @@ const acts = {
   goalRec: d => recForm({ kind: 'xfer', to: 'g:' + d.i, name: S.goals.find(g => g.id == d.i).name + ' deposit' }, addRecFn),
   addEnv: d => { const c = S.cats.find(c => c.id == d.i); form('New envelope', [{ n: 'name', l: 'Name' }], v => c.envs.push({ id: rid(), name: v.name, fixed: 0, pct: 0 })); },
   editEnv: d => { const [c, e] = findEnv(d.i); form('Edit envelope', [{ n: 'name', l: 'Name', v: e.name }, { n: 'cat', l: 'Category', t: 'select', o: S.cats.map(x => [x.id, x.name]), v: c.id },
+    { n: 'roll', l: 'Rollover', t: 'check', v: e.roll !== false }, { t: 'html', h: '<p class="rhint">Checked: leftover money stays in this envelope next month. Unchecked: it resets to $0.00 on the 1st and the leftover goes back to To assign.</p>' },
     { t: 'html', h: `<button type="button" class="gh" data-a="moveEnv" data-i="${e.id}">Move money to another envelope</button>` }],
-    v => { e.name = v.name; if (v.cat != c.id) { c.envs = c.envs.filter(x => x != e); S.cats.find(x => x.id == v.cat).envs.push(e); } },
+    v => { e.name = v.name; e.roll = v.roll == 'y'; if (v.cat != c.id) { c.envs = c.envs.filter(x => x != e); S.cats.find(x => x.id == v.cat).envs.push(e); } },
     () => c.envs = c.envs.filter(x => x != e)); },
 
   pay: (o = {}) => acts.addTx({ ...o, note: o.note || 'Paycheck', k: 'inc' }),
   xfer: () => acts.addTx({ k: 'xfer' }),
-  info: () => { const env = r2(sum(envs(), e => { const [f, x] = fl(e, all); return f - x; })), hl = sum(heldTx(), t => t.hold);
+  info: () => { const env = r2(sum(envs(), eb)), hl = sum(heldTx(), t => t.hold);
     modal = { title: 'How To assign works', sheet: 1, info: 1, fn: () => {}, fields: [{ t: 'html', h: `<p>To assign is money in your budgeted accounts that isn't in an envelope yet.</p>
     <div class="pv">${S.accounts.map(a => `<div><span>${esc(a.name)}${a.bud === false ? ' (not in budget)' : a.keep > 0 ? ' (keeping ' + $$(a.keep) + ' aside)' : ''}</span><b>${$$(budg(a))}</b></div>`).join('')}<div><span>In envelopes</span><b>-${$$(env)}</b></div>${hl ? `<div><span>Held for next month</span><b>-${$$(hl)}</b></div>` : ''}<div class="t"><span>To assign</span><b>${$$(toAssign())}</b></div></div>
     <p>You don't have to budget everything. In Accounts, turn off Include in budget, or keep some money aside, and it won't count here.</p>` }] }; render(); },
@@ -675,7 +677,7 @@ const acts = {
       hasLast = envs().some(e => asg(e, pm) > 0);
     form('Assign money', [
       { t: 'html', h: `<div class="pv t2" id="rem"></div>${hasLast ? '<div class="gact"><button type="button" class="gh" data-a="fill">Fill from my plan</button><button type="button" class="gh" data-a="fillLast">Use last month\'s amounts</button></div>' : '<button type="button" class="gh" data-a="fill">Fill from my plan</button>'}` },
-      ...S.cats.map((c, ci) => ({ t: 'html', h: `<section class="ag" style="--c:${cc(c, ci)}"><div class="agh"><h4>${esc(c.name)}</h4><em data-ct="${c.id}"></em></div>${c.envs.map(e => { const [f, x] = fl(e, all), bl = r2(f - x), cur = asg(e, cm), lm = Math.max(0, asg(e, pm));
+      ...S.cats.map((c, ci) => ({ t: 'html', h: `<section class="ag" style="--c:${cc(c, ci)}"><div class="agh"><h4>${esc(c.name)}</h4><em data-ct="${c.id}"></em></div>${c.envs.map(e => { const bl = eb(e), cur = asg(e, cm), lm = Math.max(0, asg(e, pm));
         return `<div class="ar"><span>${esc(e.name)}${bl != cur ? `<small>${$$(bl)} available</small>` : ''}</span><input class="mny" name="a_${e.id}" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(cur)}" data-cur="${cur}" data-last="${lm}" data-cat="${c.id}" aria-label="Assign to ${esc(e.name)}"></div>`; }).join('')}</section>` }))],
       v => { for (const e of envs()) { const k = 'a_' + e.id; if (!(k in v)) continue; const d = r2(r2(+v[k] || 0) - asg(e, cm));
           if (d > 0) S.tx.push(mvTx('', e.id, d)); else if (d < 0) S.tx.push(mvTx(e.id, '', -d)); } }, null,
