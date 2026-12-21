@@ -290,6 +290,7 @@ const txV = () => {
 };
 
 const planV = () => {
+  const gcol = i => PAL[i % PAL.length][0], gbar = () => `linear-gradient(90deg,${S.goals.map((g, i) => gcol(i)).join(',')})`;
   const D = [...S.accounts, ...S.goals, ...envs()], fx = r2(sum(D, e => e.fixed || 0) + sum(S.charity, c => c.fixed || 0)), pc = r2(sum(D, e => e.pct || 0)), cp = r2(sum(S.charity, c => c.pct || 0));
   const inp = (k, id, o, nm_) => `<input class="pl mny" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(o.fixed)}" data-pf="${k}:${id}:fixed" aria-label="Fixed amount for ${esc(nm_)}"><input class="pl" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0" value="${o.pct || ''}" data-pf="${k}:${id}:pct" aria-label="Percent for ${esc(nm_)}">`;
   const hd = (t, c2 = 'Rest %') => `<div class="ch"><h2>${t}</h2><span class="cols"><i>Fixed $</i><i>${c2}</i></span></div>`;
@@ -298,8 +299,8 @@ const planV = () => {
   <div class="mini" style="grid-template-columns:repeat(3,1fr)"><div><span>Charity</span><b>${cp}%</b></div><div><span>Fixed first</span><b>${$$(fx)}</b></div><div><span>Then split</span><b class="${pc > 100 ? 'neg' : ''}">${pc}%</b></div></div>
   <section class="card">${hd('Charity', '% of check')}${S.charity.map(c => `<div class="env"><div class="en" data-a="editChar" data-i="${c.id}">${esc(c.name)}</div>${inp('c', c.id, c, c.name)}</div>`).join('')}<button class="add" data-a="addChar">+ Charity</button></section>
   <section class="card">${hd('Accounts')}${S.accounts.map(a => `<div class="env"><div class="en">${esc(a.name)}</div>${inp('a', a.id, a, a.name)}</div>`).join('')}</section>
-  ${S.goals.length ? `<section class="card">${hd('Goals')}${S.goals.map(g => `<div class="env"><div class="en">${esc(g.name)}</div>${inp('g', g.id, g, g.name)}</div>`).join('')}</section>` : ''}
-  ${S.cats.map(c => `<section class="card">${hd(esc(c.name))}
+  ${S.goals.length ? `<section class="card cat" style="--c:${gcol(0)}${S.goals.length > 1 ? `;--bar:${gbar()};--hl:${gbar()};--hlo:.55` : ''}">${hd('Goals')}${S.goals.map((g, i) => `<div class="env"><div class="en"><i class="gdot" style="--c:${gcol(i)}"></i>${esc(g.name)}</div>${inp('g', g.id, g, g.name)}</div>`).join('')}</section>` : ''}
+  ${S.cats.map((c, ci) => `<section class="card cat" style="--c:${cc(c, ci)}">${hd(esc(c.name))}
   ${c.envs.map(e => `<div class="env"><div class="en">${esc(e.name)}</div>
   <input class="pl mny" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(e.fixed)}" data-fx="${e.id}" aria-label="Fixed amount for ${esc(e.name)}">
   <input class="pl" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0" value="${e.pct || ''}" data-pc="${e.id}" aria-label="Percent for ${esc(e.name)}"></div>`).join('')}</section>`).join('')}
@@ -671,9 +672,9 @@ const acts = {
     S.tx = S.tx.filter(x => x.id != t.id && !(t.tid && x.tid == t.tid)); save(); render(); },
   assign: () => { const cm = today().slice(0, 7), pm = (([y, m]) => iso(new Date(y, m - 2, 1)).slice(0, 7))(cm.split('-').map(Number)),
       mo = p => t => t.date.startsWith(p), asg = (e, p) => r2(fl(e, mo(p))[0]),
-      mname = new Date(cm + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric' }), hasLast = envs().some(e => asg(e, pm) > 0);
+      hasLast = envs().some(e => asg(e, pm) > 0);
     form('Assign money', [
-      { t: 'html', h: `<div class="pv t2" id="rem"></div>${hasLast ? '<div class="gact"><button type="button" class="gh" data-a="fill">Fill from my plan</button><button type="button" class="gh" data-a="fillLast">Use last month\'s amounts</button></div>' : '<button type="button" class="gh" data-a="fill">Fill from my plan</button>'}<p class="ahint">Amounts assigned in ${mname}. Each month starts back at $0.00.</p>` },
+      { t: 'html', h: `<div class="pv t2" id="rem"></div>${hasLast ? '<div class="gact"><button type="button" class="gh" data-a="fill">Fill from my plan</button><button type="button" class="gh" data-a="fillLast">Use last month\'s amounts</button></div>' : '<button type="button" class="gh" data-a="fill">Fill from my plan</button>'}` },
       ...S.cats.map((c, ci) => ({ t: 'html', h: `<section class="ag" style="--c:${cc(c, ci)}"><div class="agh"><h4>${esc(c.name)}</h4><em data-ct="${c.id}"></em></div>${c.envs.map(e => { const [f, x] = fl(e, all), bl = r2(f - x), cur = asg(e, cm), lm = Math.max(0, asg(e, pm));
         return `<div class="ar"><span>${esc(e.name)}${bl != cur ? `<small>${$$(bl)} available</small>` : ''}</span><input class="mny" name="a_${e.id}" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(cur)}" data-cur="${cur}" data-last="${lm}" data-cat="${c.id}" aria-label="Assign to ${esc(e.name)}"></div>`; }).join('')}</section>` }))],
       v => { for (const e of envs()) { const k = 'a_' + e.id; if (!(k in v)) continue; const d = r2(r2(+v[k] || 0) - asg(e, cm));

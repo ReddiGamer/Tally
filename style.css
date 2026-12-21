@@ -432,10 +432,10 @@ h2{font-weight:700;letter-spacing:-.02em}
 .cat{position:relative;border-top:1px solid var(--line)}
 [data-theme=dark] .cat{border-top-color:var(--line)}
 .cat::before{content:'';position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(90deg,color-mix(in srgb,var(--c) 68%,#fff),var(--c) 45%,color-mix(in srgb,var(--c) 76%,#000)) top/100% 4px no-repeat}
+  background:var(--bar,linear-gradient(90deg,color-mix(in srgb,var(--c) 68%,#fff),var(--c) 45%,color-mix(in srgb,var(--c) 76%,#000))) top/100% 4px no-repeat}
 .cat .ch{position:relative;border-bottom:0}
 .cat .ch::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1.5px;border-radius:2px;
-  background:linear-gradient(90deg,color-mix(in srgb,var(--c) 70%,transparent),color-mix(in srgb,var(--c) 8%,transparent))}
+  opacity:var(--hlo,1);background:var(--hl,linear-gradient(90deg,color-mix(in srgb,var(--c) 70%,transparent),color-mix(in srgb,var(--c) 8%,transparent)))}
 .env,.row2,.rep,.bkr,.glr{border-top:1.5px dotted color-mix(in srgb,var(--ink) 20%,transparent)}
 .ch+.env,.ch+.rep,.row2:first-child,.dh+.row2{border-top-color:transparent}
 .ch{border-bottom:1.5px solid color-mix(in srgb,var(--ink) 14%,transparent)}
@@ -484,7 +484,7 @@ h2{font-weight:700;letter-spacing:-.02em}
   box-shadow:inset 0 1px 0 #ffffff66,inset 0 -3px 0 #00000026,0 16px 24px -10px color-mix(in srgb,var(--acc) 70%,#000)}
 .add{font-family:var(--fd)}
 .add.big{border-radius:14px;border-width:2px}
-.add.big{background:color-mix(in srgb,var(--acc) 8%,color-mix(in srgb,var(--card) 70%,transparent));box-shadow:inset 0 1px 0 var(--hi)}
+.add.big{background:color-mix(in srgb,var(--acc) 8%,color-mix(in srgb,var(--card) 70%,transparent));background-clip:padding-box;box-shadow:none}
 .add.big:active{background:color-mix(in srgb,var(--acc) 14%,color-mix(in srgb,var(--card) 70%,transparent))}
 .chips button{border-radius:10px;font-family:var(--fd);font-weight:600;background:linear-gradient(180deg,var(--card),color-mix(in srgb,var(--card) 90%,var(--bg)))}
 .chips button.on{background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 84%,#fff),var(--acc) 55%,color-mix(in srgb,var(--acc) 88%,#000));
@@ -562,3 +562,6 @@ h2{font-weight:700;letter-spacing:-.02em}
 .fab:not(.dn) b::before,.fab:not(.dn) b::after{content:'';position:absolute;left:50%;top:50%;background:currentColor;border-radius:2px}
 .fab:not(.dn) b::before{width:20px;height:3px;transform:translate(-50%,-50%)}
 .fab:not(.dn) b::after{width:3px;height:20px;transform:translate(-50%,-50%)}
+
+/* paycheck plan: goal dots */
+.gdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:9px;background:linear-gradient(160deg,color-mix(in srgb,var(--c) 68%,#fff),var(--c) 55%,color-mix(in srgb,var(--c) 76%,#000))}
