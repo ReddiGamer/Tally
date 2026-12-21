@@ -325,7 +325,7 @@ const goalV = () => `${head('Goals', '<button class="pr sm" data-a="addGoal">New
 const HELP = [
   ['Set up once', '<ol><li>Add your accounts with today\'s balances. The first one is your default.</li><li>Create envelopes for what you spend on.</li><li>Open Plan and decide how each paycheck should split.</li></ol>'],
   ['Every paycheck', '<ol><li>Tap + and set the type to Deposit, or use Add paycheck on Budget.</li><li>Enter the amount. The preview shows where every dollar goes.</li><li>Save. It lands in Transactions and your envelopes fill automatically.</li></ol>'],
-  ['First of the month', 'Open Budget. If To assign shows money, tap Assign money, then Fill from my plan, and save. That\'s the whole setup. Unspent envelope money rolls over on its own.'],
+  ['First of the month', 'Open Budget. If To assign shows money, tap Assign money. Every amount starts back at $0.00 for the new month. Tap Use last month\'s amounts (or Fill from my plan), adjust anything to fit this month\'s income, and save. Unspent envelope money rolls over on its own.'],
   ['What is To assign?', 'It is money in your budgeted accounts that is not in an envelope yet. Tap the i next to it to see the math. You do not have to budget everything: in Accounts, turn off Include in budget for an account, or keep some of its money aside.'],
   ['Month ahead', 'Turn on Budget a month ahead in Settings and new paychecks are held until the 1st of next month instead of becoming assignable right away. They show in a Held card on Budget, and on the 1st they move into To assign by themselves. Tap Release to free one early, or turn off Hold for next month on a single deposit.'],
   ['Reconcile', 'Open an account, tap Reconcile with bank, and type the balance your bank shows. Tally shows the difference and can add a Balance adjustment so the two match. Do it whenever the numbers feel off.'],
@@ -418,7 +418,7 @@ const GUIDE = [
     acts: () => S.cats.length ? [['Add a category', 'addCat']] : [['Use starter envelopes', 'starter', true], ['Build my own', 'addCat']],
     extra: () => S.cats.length ? `<div class="gx"><div class="gxr"><span>Categories</span><b>${S.cats.length}</b></div><div class="gxr"><span>Envelopes</span><b>${sum(S.cats, c => c.envs.length)}</b></div></div>` : '' },
   { id: 'assign', t: 'Give your money jobs', lead: "Right now the money in your budgeted accounts is waiting in To assign. Let's put it into envelopes.",
-    pts: ["On the Budget page, tap **Assign** (or the green check at the top if it says All assigned).", "Type how much each envelope should get. **Left to assign** at the top counts down as you go. Aim for $0.00.", "Tap **Fill from my plan** to split the money using your Paycheck plan. You'll set that up in the next step.", "Each month you can tap **Clear** next to an envelope to send its leftover back to To assign, then type a round number again. Leave savings envelopes alone so they keep growing.", "If an envelope turns **orange**, it's overspent. Tap **Cover** on it to move money in."],
+    pts: ["On the Budget page, tap **Assign** (or the green check at the top if it says All assigned).", "Type how much each envelope should get. **Left to assign** at the top counts down as you go. Aim for $0.00.", "Tap **Fill from my plan** to split the money using your Paycheck plan. You'll set that up in the next step.", "Your amounts stay in the boxes, so to add $10 to an envelope just change $190.00 to $200.00. Each month starts back at $0.00, and **Use last month's amounts** fills in last month's numbers for you to adjust before saving.", "If an envelope turns **orange**, it's overspent. Tap **Cover** on it to move money in."],
     tip: "To assign can sit above zero, and that's fine. It just means that money doesn't have a job yet.",
     acts: () => [['Open Assign', 'assign', true]], extra: () => `<div class="gx"><div class="gxr"><span>To assign right now</span><b>${$$(toAssign())}</b></div></div>` },
   { id: 'plan', t: 'Set your paycheck plan', opt: 1, lead: "Your pay changes every time, so Tally splits each paycheck using rules you set once.",
@@ -438,7 +438,7 @@ const GUIDE = [
     pts: ["**Reconcile** now and then. Open an account, tap **Reconcile with bank**, and type your bank's balance. Tally shows any difference and can add an adjustment.", "**Download a backup** in Settings once in a while. It's a file you can restore from if anything ever goes wrong.", "If you use Tally on two devices, it refreshes when you come back to it and asks before overwriting newer changes."],
     tip: "If the numbers ever feel off, reconcile that account first.", acts: () => [['Download backup', 'backup', true], ['Open Accounts', 'gnav', false, 'accts']] },
   { id: 'fin', t: "You're all set", lead: "Here's the routine that keeps your budget working.",
-    pts: ["**When you get paid:** tap +, choose Deposit, and let your plan split it.", "**When you spend:** tap +, choose Debit, and pick the envelope.", "**On the 1st:** tap Assign, Clear anything you want to reset, and fill your envelopes.", "**Any time:** Settings has this guide, Help and the Spending report."],
+    pts: ["**When you get paid:** tap +, choose Deposit, and let your plan split it.", "**When you spend:** tap +, choose Debit, and pick the envelope.", "**On the 1st:** tap Assign, tap Use last month's amounts, adjust them, and save.", "**Any time:** Settings has this guide, Help and the Spending report."],
     extra: () => { const sk = GUIDE.filter(x => S.guide.st[x.id] == 'skip'); return sk.length ? `<div class="gtip"><b>Skipped</b><span>${sk.map(x => esc(x.t)).join(', ')}. Tap All steps to finish them any time.</span></div>` : ''; } }
 ];
 const gHandled = () => GUIDE.filter(x => S.guide.st[x.id]).length;
@@ -669,16 +669,21 @@ const acts = {
     () => S.tx = S.tx.filter(x => x != t && !(t.kind == 'inc' && t.gid && x.gid == t.gid) && x.src != t.id)); },
   delTx: d => { if (!confirm('Delete this transaction?')) return; const t = S.tx.find(t => t.id == d.i);
     S.tx = S.tx.filter(x => x.id != t.id && !(t.tid && x.tid == t.tid)); save(); render(); },
-  assign: () => form('Assign money', [
-    { t: 'html', h: '<div class="pv t2" id="rem"></div><button type="button" class="gh" data-a="fill">Fill from my plan</button>' },
-    ...S.cats.flatMap(c => [{ t: 'html', h: `<h4>${esc(c.name)}</h4>` }, ...c.envs.map(e => { const [f, x] = fl(e, all), b = r2(f - x);
-      return { t: 'html', h: `<div class="ar"><span>${esc(e.name)}${b ? `<small>${$$(b)} now</small>` : ''}</span>${b ? `<label class="cl"><input type="checkbox" name="s_${e.id}" value="y" data-b="${b}"><b>Clear</b></label>` : ''}<input class="mny" name="a_${e.id}" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" aria-label="Assign to ${esc(e.name)}"></div>` }; })])],
-    v => { for (const k of Object.keys(v)) if (k.startsWith('s_')) { const id = k.slice(2), en = findEnv(id)?.[1]; if (!en) continue; const [f, y] = fl(en, all), b = r2(f - y); if (b > 0) S.tx.push(mvTx(id, '', b)); else if (b < 0) S.tx.push(mvTx('', id, -b)); }
-      for (const [k, x] of Object.entries(v)) if (k.startsWith('a_') && +x > 0) S.tx.push(mvTx('', k.slice(2), r2(+x))); }, null,
-    f => { const sw = sum([...f.querySelectorAll('[name^=s_]:checked')], i => +i.dataset.b), left = r2(toAssign() + sw - sum([...f.querySelectorAll('[name^=a_]')], i => +i.value || 0));
-      $('#rem').innerHTML = `<span>Left to assign</span><b class="${left < 0 ? 'neg' : ''}">${$$(left)}</b>`; }),
-  fill: () => { const sw = sum([...document.querySelectorAll('#mf [name^=s_]:checked')], i => +i.dataset.b), m = Object.fromEntries(split(Math.max(0, toAssign() + sw)));
-    document.querySelectorAll('#mf [name^=a_]').forEach(i => i.value = m[i.name.slice(2)] ? m[i.name.slice(2)].toFixed(2) : ''); modal.live($('#mf')); },
+  assign: () => { const cm = today().slice(0, 7), pm = (([y, m]) => iso(new Date(y, m - 2, 1)).slice(0, 7))(cm.split('-').map(Number)),
+      mo = p => t => t.date.startsWith(p), asg = (e, p) => r2(fl(e, mo(p))[0]),
+      mname = new Date(cm + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric' }), hasLast = envs().some(e => asg(e, pm) > 0);
+    form('Assign money', [
+      { t: 'html', h: `<div class="pv t2" id="rem"></div>${hasLast ? '<div class="gact"><button type="button" class="gh" data-a="fill">Fill from my plan</button><button type="button" class="gh" data-a="fillLast">Use last month\'s amounts</button></div>' : '<button type="button" class="gh" data-a="fill">Fill from my plan</button>'}<p class="ahint">Amounts assigned in ${mname}. Each month starts back at $0.00.</p>` },
+      ...S.cats.map((c, ci) => ({ t: 'html', h: `<section class="ag" style="--c:${cc(c, ci)}"><div class="agh"><h4>${esc(c.name)}</h4><em data-ct="${c.id}"></em></div>${c.envs.map(e => { const [f, x] = fl(e, all), bl = r2(f - x), cur = asg(e, cm), lm = Math.max(0, asg(e, pm));
+        return `<div class="ar"><span>${esc(e.name)}${bl != cur ? `<small>${$$(bl)} available</small>` : ''}</span><input class="mny" name="a_${e.id}" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(cur)}" data-cur="${cur}" data-last="${lm}" data-cat="${c.id}" aria-label="Assign to ${esc(e.name)}"></div>`; }).join('')}</section>` }))],
+      v => { for (const e of envs()) { const k = 'a_' + e.id; if (!(k in v)) continue; const d = r2(r2(+v[k] || 0) - asg(e, cm));
+          if (d > 0) S.tx.push(mvTx('', e.id, d)); else if (d < 0) S.tx.push(mvTx(e.id, '', -d)); } }, null,
+      f => { const A = [...f.querySelectorAll('[name^=a_]')], val = i => +i.value || 0, left = r2(toAssign() + sum(A, i => +i.dataset.cur) - sum(A, val));
+        $('#rem').innerHTML = `<span>Left to assign</span><b class="${left < 0 ? 'neg' : ''}">${$$(left)}</b>`;
+        f.querySelectorAll('[data-ct]').forEach(el => el.textContent = $$(sum(A.filter(i => i.dataset.cat == el.dataset.ct), val))); }); },
+  fill: () => { const m = Object.fromEntries(split(Math.max(0, toAssign())));
+    document.querySelectorAll('#mf [name^=a_]').forEach(i => { const x = r2((m[i.name.slice(2)] || 0) + (+i.dataset.cur || 0)); i.value = x ? x.toFixed(2) : ''; }); modal.live($('#mf')); },
+  fillLast: () => { document.querySelectorAll('#mf [name^=a_]').forEach(i => i.value = +i.dataset.last > 0 ? (+i.dataset.last).toFixed(2) : ''); modal.live($('#mf')); },
 
   addRec: () => recForm({}, addRecFn),
   editRec: d => { const r = S.rec.find(r => r.id == d.i); recForm(r, v => Object.assign(r, recOf(v)), () => S.rec = S.rec.filter(x => x != r)); },
@@ -712,6 +717,7 @@ document.addEventListener('input', e => { const t = e.target;
   if (modal?.live && t.form) modal.live(t.form); });
 document.addEventListener('input', e => { if (e.target.classList?.contains('mny')) e.target.value = fmtC(e.target.value); }, true);
 document.addEventListener('pointerdown', e => { if (e.target.closest('.sg')) e.preventDefault(); });
+document.addEventListener('focusin', e => { const t = e.target; if (t.matches?.('.ar .mny')) setTimeout(() => t.select?.(), 0); });
 document.addEventListener('focusout', e => { const t = e.target;
   if (t.name == 'note' && $('#sg')) setTimeout(hideSg, 140);
   if (t.dataset?.q !== undefined && !t.value && txOpen) setTimeout(() => acts.srchx(), 120); });
