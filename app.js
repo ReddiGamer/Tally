@@ -295,8 +295,7 @@ const planV = () => {
   const D = [...S.accounts, ...S.goals, ...envs()], fx = r2(sum(D, e => e.fixed || 0) + sum(S.charity, c => c.fixed || 0)), pc = r2(sum(D, e => e.pct || 0)), cp = r2(sum(S.charity, c => c.pct || 0));
   const inp = (k, id, o, nm_) => `<input class="pl mny" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${mval(o.fixed)}" data-pf="${k}:${id}:fixed" aria-label="Fixed amount for ${esc(nm_)}"><input class="pl" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0" value="${o.pct || ''}" data-pf="${k}:${id}:pct" aria-label="Percent for ${esc(nm_)}">`;
   const hd = (t, c2 = 'Rest %') => `<div class="ch"><h2>${t}</h2><span class="cols"><i>Fixed $</i><i>${c2}</i></span></div>`;
-  return `${head('Paycheck plan')}
-  <p class="hint">Charity comes off the top. Fixed amounts fill next, then percentages split what's left.</p>
+  return `${head('Paycheck plan <button class="inf" data-a="planInfo" aria-label="How the paycheck plan works">i</button>')}
   <div class="mini" style="grid-template-columns:repeat(3,1fr)"><div><span>Charity</span><b>${cp}%</b></div><div><span>Fixed first</span><b>${$$(fx)}</b></div><div><span>Then split</span><b class="${pc > 100 ? 'neg' : ''}">${pc}%</b></div></div>
   <section class="card">${hd('Charity', '% of check')}${S.charity.map(c => `<div class="env"><div class="en" data-a="editChar" data-i="${c.id}">${esc(c.name)}</div>${inp('c', c.id, c, c.name)}</div>`).join('')}<button class="add" data-a="addChar">+ Charity</button></section>
   <section class="card">${hd('Accounts')}${S.accounts.map(a => `<div class="env"><div class="en">${esc(a.name)}</div>${inp('a', a.id, a, a.name)}</div>`).join('')}</section>
@@ -622,13 +621,14 @@ const acts = {
   goalRec: d => recForm({ kind: 'xfer', to: 'g:' + d.i, name: S.goals.find(g => g.id == d.i).name + ' deposit' }, addRecFn),
   addEnv: d => { const c = S.cats.find(c => c.id == d.i); form('New envelope', [{ n: 'name', l: 'Name' }], v => c.envs.push({ id: rid(), name: v.name, fixed: 0, pct: 0 })); },
   editEnv: d => { const [c, e] = findEnv(d.i); form('Edit envelope', [{ n: 'name', l: 'Name', v: e.name }, { n: 'cat', l: 'Category', t: 'select', o: S.cats.map(x => [x.id, x.name]), v: c.id },
-    { n: 'roll', l: 'Rollover', t: 'check', v: e.roll !== false }, { t: 'html', h: '<p class="rhint">Checked: leftover money stays in this envelope next month. Unchecked: it resets to $0.00 on the 1st and the leftover goes back to To assign.</p>' },
+    { n: 'roll', l: 'Rollover', t: 'check', v: e.roll !== false },
     { t: 'html', h: `<button type="button" class="gh" data-a="moveEnv" data-i="${e.id}">Move money to another envelope</button>` }],
     v => { e.name = v.name; e.roll = v.roll == 'y'; if (v.cat != c.id) { c.envs = c.envs.filter(x => x != e); S.cats.find(x => x.id == v.cat).envs.push(e); } },
     () => c.envs = c.envs.filter(x => x != e)); },
 
   pay: (o = {}) => acts.addTx({ ...o, note: o.note || 'Paycheck', k: 'inc' }),
   xfer: () => acts.addTx({ k: 'xfer' }),
+  planInfo: () => { modal = { title: 'How the paycheck plan works', sheet: 1, info: 1, fn: () => {}, fields: [{ t: 'html', h: "<p>Charity comes off the top. Fixed amounts fill next, then percentages split what's left.</p>" }] }; render(); },
   info: () => { const env = r2(sum(envs(), eb)), hl = sum(heldTx(), t => t.hold);
     modal = { title: 'How To assign works', sheet: 1, info: 1, fn: () => {}, fields: [{ t: 'html', h: `<p>To assign is money in your budgeted accounts that isn't in an envelope yet.</p>
     <div class="pv">${S.accounts.map(a => `<div><span>${esc(a.name)}${a.bud === false ? ' (not in budget)' : a.keep > 0 ? ' (keeping ' + $$(a.keep) + ' aside)' : ''}</span><b>${$$(budg(a))}</b></div>`).join('')}<div><span>In envelopes</span><b>-${$$(env)}</b></div>${hl ? `<div><span>Held for next month</span><b>-${$$(hl)}</b></div>` : ''}<div class="t"><span>To assign</span><b>${$$(toAssign())}</b></div></div>
